@@ -1,8 +1,14 @@
 {
+  "functions": {
+    "api/plsdb.js": {
+      "maxDuration": 60
+    }
+  },
   "rewrites": [
     {
       "source": "/api/plsdb",
-      "destination": "https://ccb-microbe.cs.uni-saarland.de/plsdb2025/api/sequence"
+      "destination": "/api/plsdb.js"
     }
   ]
 }
+

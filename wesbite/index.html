@@ -217,13 +217,25 @@
         </select>
       </label>
       <label style="color:var(--muted);font-size:13px">Max hits
-        <select id="blastMax"><option>25</option><option selected>50</option><option>100</option><option>250</option></select></label>
+        <input id="blastMax" type="number" min="1" max="10000" step="1" value="50" list="blastMaxPresets" style="width:74px" title="Enter any positive integer for maximum best hits">
+        <datalist id="blastMaxPresets">
+          <option value="10"></option>
+          <option value="25"></option>
+          <option value="50"></option>
+          <option value="100"></option>
+          <option value="250"></option>
+          <option value="500"></option>
+          <option value="1000"></option>
+        </datalist>
+      </label>
       <label style="color:var(--muted);font-size:13px">Min identity
         <input id="blastMinId" type="number" min="0" max="100" step="0.5" value="0" style="width:64px"> %</label>
       <label style="color:var(--muted);font-size:13px">Min query cover
         <input id="blastMinCov" type="number" min="0" max="100" step="1" value="0" style="width:64px"> %</label>
       <label style="color:var(--muted);font-size:13px" title="Hub plasmids are linked to many PLING communities and can crowd out the family your query belongs to">
         <input id="blastNoHub" type="checkbox"> Hide hub plasmids</label>
+      <label style="color:var(--muted);font-size:13px" title="Filter out PLSDB hits that are not present in the PlasmidSurfer database">
+        <input id="blastInDbOnly" type="checkbox"> Exclude hits not in DB</label>
       <span style="flex:1"></span>
       <button class="btn" id="blastRun" type="button">Run PLSDB search</button>
     </div>
@@ -269,6 +281,8 @@
                    "#d1477a", "#7a8a2e", "#8a5a3c", "#5b5fd6", "#3fae3a", "#c0392b"];
   const OTHER = "#9a9a94", ABSENT = "#cfcfc8";
   const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+  const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const isPlingHub = a => !!(a && (a.is_hub === true || String(a.is_hub).toLowerCase() === "true" || a.community === "hub plasmid"));
 
   // ---------- build graph ----------
   const graph = new graphology.Graph({ type: "undirected", multi: false });
@@ -365,7 +379,7 @@
     const v = attrs[key];
     if (v === true || v === "True") return "yes";
     if (v === false || v === "False") return "no";
-    return v || "unknown";
+    return (v !== undefined && v !== null && v !== "") ? v : "unknown";
   };
 
   let colourMap = new Map();
@@ -402,11 +416,11 @@
                 : key === "__anyamr" ? "AMR genes" : pretty(key.replace("__", ""));
     const sel = v => groupSel === v ? " on" : "";
     legend.innerHTML =
-      `<div class="hd"><span>${title}</span>${groupSel !== null
+      `<div class="hd"><span>${esc(title)}</span>${groupSel !== null
         ? '<button class="clr" id="legendClear" type="button">clear</button>' : ""}</div>` +
       shown.map(([v, k], i) =>
-        `<div class="row${sel(v)}" data-i="${i}" title="Click to select all ${k} plasmids in this group">` +
-        `<span class="sw" style="background:${colourMap.get(v) || OTHER}"></span>${v} ` +
+        `<div class="row${sel(v)}" data-i="${i}" title="Click to select all ${k} plasmids in ${esc(v)}">` +
+        `<span class="sw" style="background:${colourMap.get(v) || OTHER}"></span>${esc(v)} ` +
         `<span style="color:var(--muted)">(${k})</span></div>`).join("") +
       (order.length > shown.length
         ? `<div class="row${sel("__other")}" data-i="__other">` +
@@ -577,16 +591,13 @@
     fitTimer = setTimeout(() => fitGraph(), 200);
   });
 
-  window.explorer = { graph, renderer, fitGraph };
-
   // ---------- info panel ----------
   const info = document.getElementById("info");
-  const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   const defaultInfo = info.innerHTML;
 
   function summary() {
     const comps = new Set(); graph.forEachNode((n, a) => comps.add(a.community));
-    let shown = 0; graph.forEachEdge((e, a) => { if (a.dist <= threshold) shown++; });
+    let shown = 0; graph.forEachEdge((e, a) => { if (a.dist <= threshold && (showCross || !a.cross)) shown++; });
     return `<h3>Dataset</h3><table>
       <tr><td>Plasmids</td><td>${graph.order}</td></tr>
       <tr><td>PLING communities</td><td>${comps.size}</td></tr>
@@ -779,14 +790,14 @@
       info.innerHTML = defaultInfo; document.getElementById("summary").innerHTML = summary(); return;
     }
     const a = graph.getNodeAttributes(n);
-    const rows = [["PLING type", a.pling_type + (a.hub ? ' <span class="chip">hub plasmid</span>' : "")]];
+    const rows = [["PLING type", esc(a.pling_type || "") + (isPlingHub(a) && a.pling_type !== "hub plasmid" ? ' <span class="chip">hub plasmid</span>' : "")]];
     // The three scores are drawn as bars above the table, so keep them out of
     // the key/value rows to avoid showing every number twice.
     const SCORE_KEYS = ["amr_score", "mobility_score", "spread_score",
                         "ecology_score", "overall_score", "verdict",
                         "community_gap", "potential_wave"];
     if (hits.has(n)) { const h = hits.get(n);
-      rows.unshift(["BLAST hit", `<span class="chip">#${h.rank}</span> ${h.identity}% identity, ${h.query_cover}% query cover`]); }
+      rows.unshift(["PLSDB hit", `<span class="chip">#${h.rank}</span> ${esc(h.identity)}% identity, ${esc(h.query_cover)}% query cover${h.mash_dist ? `, Mash dist ${esc(h.mash_dist)}` : ""}`]); }
     metaCols.forEach(c => {
       if (SCORE_KEYS.includes(c)) return;
       let v = a[c] ?? "";
@@ -811,7 +822,7 @@
         return `<li data-id="${esc(x.m)}"><span>${esc(x.m)}<br><span class="hint" style="font-size:12px">${esc(b.host || "")}${b.country ? " · " + esc(b.country) : ""}${b.collection_date ? " · " + esc(b.collection_date.slice(0, 4)) : ""}</span></span><span class="d">DCJ ${x.d}</span></li>`;
       }).join("")}</ul>` : '<p class="hint">None within this distance. Raise the Max DCJ distance slider to see more distant relatives.</p>'}
       ${nbs.length > within.length ? `<p class="hint">${nbs.length - within.length} more at larger distances are hidden.</p>` : ""}`;
-    if (hits.size) info.insertAdjacentHTML("beforeend", '<p><button class="btn ghost" id="backHits" type="button">← Back to BLAST hits</button></p>');
+    if (hits.size) info.insertAdjacentHTML("beforeend", '<p><button class="btn ghost" id="backHits" type="button">← Back to PLSDB hits</button></p>');
     const back = document.getElementById("backHits"); if (back) back.onclick = () => select(null);
     info.querySelectorAll("li[data-id]").forEach(li => li.onclick = () => select(li.dataset.id, true));
   }
@@ -830,9 +841,96 @@
   const PLSDB_SEQ_URL = "/api/plsdb";
 
   // Hub plasmids (PLING) can be left out of the hits with the "Hide hub plasmids" box.
-  const isHub = id => { if (!graph.hasNode(id)) return false;
-    const a = graph.getNodeAttributes(id); return a.hub === true || a.is_hub === true || String(a.is_hub).toLowerCase() === "true"; };
-  const shownHits = res => $("blastNoHub").checked ? res.hits.filter(h => !(h.in_graph && isHub(h.plasmid))) : res.hits;
+  const isHub = id => graph.hasNode(id) && isPlingHub(graph.getNodeAttributes(id));
+
+  function parseMaxHits() {
+    const v = $("blastMax").value.trim();
+    if (!v) return null;
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 1) return null;
+    return Math.min(100000, Math.floor(n));
+  }
+
+  function filterSearchHits(res) {
+    let list = (res && (res.all_hits || res.hits)) ? [...(res.all_hits || res.hits)] : [];
+    let notInDbHidden = 0;
+    if ($("blastInDbOnly").checked) {
+      const n0 = list.length;
+      list = list.filter(h => h.in_graph && graph.hasNode(h.plasmid));
+      notInDbHidden = n0 - list.length;
+    }
+    let hubsHidden = 0;
+    if ($("blastNoHub").checked) {
+      const n1 = list.length;
+      list = list.filter(h => !(h.in_graph && isHub(h.plasmid)));
+      hubsHidden = n1 - list.length;
+    }
+    const maxHits = parseMaxHits() || (res && res.max_hits) || 50;
+    const totalAfterFilter = list.length;
+    const hits = list.slice(0, maxHits);
+    return { hits, totalAfterFilter, notInDbHidden, hubsHidden, maxHits };
+  }
+
+  const shownHits = res => filterSearchHits(res).hits;
+
+  const TSV_COLUMNS = [
+    "Accession number",
+    "Mash distance",
+    "PLING community",
+    "AMR tier",
+    "AMR score",
+    "Mobility score",
+    "Spread score",
+    "Rep type",
+    "Mobility",
+    "Country",
+    "Year",
+    "Host",
+    "AMR genes",
+    "Length"
+  ];
+
+  const cleanTsv = v => v === null || v === undefined ? "" : String(v).replace(/[\t\r\n]+/g, " ").trim();
+
+  function buildHitsTsv(hitList) {
+    const rows = hitList.map(h => {
+      const a = (h.in_graph && graph.hasNode(h.plasmid)) ? graph.getNodeAttributes(h.plasmid) : null;
+      return [
+        (a && a.accession) || h.plasmid || "",
+        (h.mash_dist !== undefined && h.mash_dist !== "") ? h.mash_dist : "",
+        a ? (a.community ?? "") : "",
+        a ? (a.amr_tier ?? "") : "",
+        (a && a.amr_score !== undefined && a.amr_score !== null) ? a.amr_score : "",
+        (a && a.mobility_score !== undefined && a.mobility_score !== null) ? a.mobility_score : "",
+        (a && a.spread_score !== undefined && a.spread_score !== null) ? a.spread_score : "",
+        (a && a.replicon) || h.rep_type || "",
+        (a && a.mobility) || h.mobility || "",
+        (a && a.country) || h.country || "",
+        (a && a.collection_date ? String(a.collection_date).slice(0, 4) : "") || h.year || "",
+        (a && a.host) || h.host || "",
+        a ? (a.amr_genes ?? "") : (h.amr_genes || ""),
+        (a && +a.length_bp) || +h.subject_length || ""
+      ];
+    });
+    return TSV_COLUMNS.join("\t") + "\n" +
+      rows.map(r => r.map(cleanTsv).join("\t")).join("\n") + "\n";
+  }
+
+  function exportBestHitsTsv() {
+    if (!lastResult) return;
+    const list = shownHits(lastResult);
+    if (!list.length) return;
+    const tsv = buildHitsTsv(list);
+    const blob = new Blob([tsv], { type: "text/tab-separated-values;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "plasmidsurfer_best_hits.tsv";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   function showHitsPanel() {
     const list = [...hits.values()].sort((x, y) => x.rank - y.rank);
@@ -840,13 +938,15 @@
       <p class="hint">Hits are highlighted; everything else is greyed out. Click a hit to see its details and PLING relatives.</p>
       <p><button class="btn ghost" id="clearHits" type="button">Clear PLSDB hits</button>
          <button class="btn ghost" id="reopenBlast" type="button">Results table</button>
-         <button class="btn ghost" id="openMap" type="button">World map</button></p>
+         <button class="btn ghost" id="openMap" type="button">World map</button>
+         <button class="btn ghost" id="exportPanelHitsTsv" type="button">Export TSV</button></p>
       <ul class="nb">${list.map(h => `<li data-id="${esc(h.plasmid)}"><span><span class="chip">#${h.rank}</span> ${esc(h.plasmid)}<br>
         <span class="hint" style="font-size:12px">${esc(graph.getNodeAttribute(h.plasmid, "host") || h.host || "")} · ${esc(graph.getNodeAttribute(h.plasmid, "community") || "")}</span></span>
         <span class="d">${h.identity}% · ${h.query_cover}%</span></li>`).join("")}</ul>`;
     $("clearHits").onclick = () => { hits = new Map(); select(null); };
     $("reopenBlast").onclick = openBlast;
     $("openMap").onclick = showHitsMap;
+    $("exportPanelHitsTsv").onclick = exportBestHitsTsv;
     info.querySelectorAll("li[data-id]").forEach(li => li.onclick = () => select(li.dataset.id, true));
   }
 
@@ -882,47 +982,52 @@
   }
 
   function renderResults(res) {
-    const hubsHidden = res.hits.length - shownHits(res).length;
-    res = Object.assign({}, res, { hits: shownHits(res) });
-    const inGraph = res.hits.filter(h => h.in_graph).length;
+    const filtered = filterSearchHits(res);
+    const displayHits = filtered.hits;
+    const inGraph = displayHits.filter(h => h.in_graph && graph.hasNode(h.plasmid)).length;
     const isMash = res.method !== "blastn";
     $("blastStatus").className = "hint";
     const filt = (res.min_identity || res.min_coverage)
       ? ` · filters: identity ≥ ${res.min_identity}%, cover/hashes ≥ ${res.min_coverage}% (${res.before_filter} hits before filtering)` : "";
-    $("blastStatus").textContent = (res.hits.length
-      ? `Query ${res.query_length.toLocaleString()} bp (${res.method}) · ${res.hits.length} hits (${inGraph} in the graph), best first`
-      : `Query ${res.query_length.toLocaleString()} bp (${res.method}) · no hits pass thresholds`) + filt +
-      (hubsHidden ? ` · ${hubsHidden} hub plasmid${hubsHidden > 1 ? "s" : ""} hidden` : "") + ".";
-    if (!res.hits.length) { $("blastResults").innerHTML = ""; return; }
+    const capNote = filtered.totalAfterFilter > displayHits.length
+      ? ` (top ${filtered.maxHits} of ${filtered.totalAfterFilter})` : "";
+    $("blastStatus").textContent = (displayHits.length
+      ? `Query ${res.query_length.toLocaleString()} bp (${res.method}) · ${displayHits.length} hits${capNote} (${inGraph} in the graph), best first`
+      : `Query ${res.query_length.toLocaleString()} bp (${res.method}) · no hits pass thresholds/filters`) + filt +
+      (filtered.notInDbHidden ? ` · ${filtered.notInDbHidden} non-DB hit${filtered.notInDbHidden > 1 ? "s" : ""} excluded` : "") +
+      (filtered.hubsHidden ? ` · ${filtered.hubsHidden} hub plasmid${filtered.hubsHidden > 1 ? "s" : ""} hidden` : "") + ".";
+    if (!displayHits.length) { $("blastResults").innerHTML = ""; return; }
     const g = id => graph.hasNode(id) ? graph.getNodeAttributes(id) : null;
-    $("blastResults").innerHTML = `<div class="row"><button class="btn" id="showHits" type="button">Show all ${inGraph} hits in the graph</button>
-      <button class="btn ghost" id="mapHits" type="button">Show hits on world map</button></div>
+    $("blastResults").innerHTML = `<div class="row"><button class="btn" id="showHits" type="button"${inGraph ? "" : " disabled"}>Show all ${inGraph} hits in the graph</button>
+      <button class="btn ghost" id="mapHits" type="button">Show hits on world map</button>
+      <button class="btn ghost" id="exportHitsTsv" type="button">Export best hits (.tsv)</button></div>
       <table class="hits"><thead><tr>
         <th>#</th><th>Plasmid</th><th>Identity</th>
         <th>${isMash ? "Shared hashes" : "Query cover"}</th>
         <th>${isMash ? "P-value" : "E-value"}</th>
         <th>${isMash ? "Mash dist" : "Bit score"}</th>
         <th>Length</th><th>Host</th><th>Country</th><th>Year</th>
-        <th>${"PLING community"}</th>
+        <th>PLING community</th>
       </tr></thead><tbody>
-      ${res.hits.map((h, i) => {
+      ${displayHits.map((h, i) => {
         const a = g(h.plasmid);
         return `<tr class="${a ? "go" : ""}" data-id="${esc(h.plasmid)}" title="${a ? "Show in graph" : "Not in the graph"}">
-          <td>${i + 1}</td><td>${esc(h.plasmid)}</td><td class="num">${h.identity}%</td>
-          <td class="num">${isMash && h.shared_hashes ? esc(h.shared_hashes) : h.query_cover + "%"}</td>
+          <td>${i + 1}</td><td>${esc(h.plasmid)}</td><td class="num">${esc(h.identity)}%</td>
+          <td class="num">${isMash && h.shared_hashes ? esc(h.shared_hashes) : esc(h.query_cover) + "%"}</td>
           <td class="num">${fmtE(h.evalue)}</td>
-          <td class="num">${isMash ? h.mash_dist : Number(h.bitscore).toLocaleString()}</td>
-          <td class="num">${(h.subject_length || (a && +a.length_bp) || 0).toLocaleString()}</td>
+          <td class="num">${isMash ? esc(h.mash_dist) : Number(h.bitscore).toLocaleString()}</td>
+          <td class="num">${((a && +a.length_bp) || h.subject_length || 0).toLocaleString()}</td>
           <td>${esc(a ? a.host || "" : h.host || "")}</td>
           <td>${esc(a ? a.country || "" : h.country || "")}</td>
-          <td>${esc(a ? (a.collection_date || "").slice(0, 4) : "")}</td>
+          <td>${esc(a ? (a.collection_date || "").slice(0, 4) : (h.year || ""))}</td>
           <td>${a ? esc(a.community) : '<span class="hint">not in graph</span>'}</td></tr>`;
       }).join("")}
       </tbody></table>`;
     $("mapHits").onclick = e => { e.stopPropagation(); showHitsMap(); };
+    $("exportHitsTsv").onclick = e => { e.stopPropagation(); exportBestHitsTsv(); };
     $("showHits").onclick = e => {
       e.stopPropagation();
-      showHitsInGraph();
+      if (inGraph) showHitsInGraph();
     };
     $("blastResults").querySelectorAll("tr.go").forEach(tr => {
       tr.onclick = e => {
@@ -984,8 +1089,20 @@
       .join("")
       .replace(/[^A-Za-z]/g, "").length;
 
+    if (queryLen === 0) {
+      $("blastStatus").className = "err";
+      $("blastStatus").textContent = "No valid DNA bases found in sequence.";
+      return;
+    }
+
+    const maxHits = parseMaxHits();
+    if (maxHits === null) {
+      $("blastStatus").className = "err";
+      $("blastStatus").textContent = "Max hits must be a positive integer (at least 1).";
+      return;
+    }
+
     const searchType = $("blastMethod").value;
-    const maxHits = +$("blastMax").value || 50;
     const minId = +$("blastMinId").value || 0;
     const minCov = +$("blastMinCov").value || 0;
 
@@ -1137,47 +1254,62 @@
         const rawAcc = String(
           row.NUCCORE_ACC || row.ACCESSION || row.accession ||
           row.sseqid || row.subject_accession || ""
-        );
+        ).trim();
         if (!rawAcc) return;
 
         const baseAcc = rawAcc.split(".")[0];
         const graphId = graphBaseAccessions.get(baseAcc);
         const nodeAttrs = graphId ? graph.getNodeAttributes(graphId) : null;
 
-        let identity = 0;
-        let queryCover = 100;
+        let rawIdentity = 0;
+        let rawQueryCover = 100;
         let evalue = 0;
         let bitscore = 0;
         let mashDist = "";
+        let rawMashDist = Infinity;
         let sharedHashes = "";
 
         if (searchType === "blastn") {
-          identity = +(row.pident ?? row.identity ?? 0);
-          queryCover = +(row.qcovs ?? row.qcovhsp ?? row.query_cover ?? 100);
+          rawIdentity = +(row.pident ?? row.identity ?? 0);
+          rawQueryCover = +(row.qcovs ?? row.qcovhsp ?? row.query_cover ?? 100);
           evalue = +(row.evalue ?? 0);
           bitscore = +(row.bitscore ?? row.bit_score ?? 0);
         } else {
-          const dist = +(row.distance ?? row.mash_dist ??
-            (row.identity !== undefined ? 1 - +row.identity : 0));
-          mashDist = dist.toFixed(4);
-          identity = row.identity !== undefined
-            ? (+row.identity <= 1 ? +row.identity * 100 : +row.identity)
-            : Math.max(0, (1 - dist) * 100);
+          const idRaw = row.identity !== undefined ? +row.identity : undefined;
+          const id01 = idRaw !== undefined && Number.isFinite(idRaw)
+            ? (idRaw > 1 ? idRaw / 100 : idRaw)
+            : undefined;
+          const rawDist = row.distance !== undefined
+            ? +row.distance
+            : (row.mash_dist !== undefined
+              ? +row.mash_dist
+              : (id01 !== undefined ? Math.max(0, 1 - id01) : 0));
+          rawMashDist = Number.isFinite(rawDist) ? rawDist : 0;
+          mashDist = rawMashDist.toFixed(4);
+          rawIdentity = id01 !== undefined
+            ? id01 * 100
+            : Math.max(0, (1 - rawMashDist) * 100);
           evalue = +(row.pvalue ?? row.p_value ?? 0);
           sharedHashes = String(row.shared_hashes || row["shared-hashes"] || "");
           if (sharedHashes.includes("/")) {
             const [shared, total] = sharedHashes.split("/").map(Number);
-            if (total > 0) queryCover = (shared / total) * 100;
+            if (total > 0) rawQueryCover = (shared / total) * 100;
           }
-          bitscore = Math.round(queryCover * 10) / 10;
+          bitscore = Math.round(rawQueryCover * 10) / 10;
         }
 
-        if (identity >= minId && queryCover >= minCov) {
+        if (rawIdentity >= minId && rawQueryCover >= minCov) {
+          const yearMatch = String(
+            row.NUCCORE_CreateDate || row.create_date || row.BIOSAMPLE_collection_date || ""
+          ).match(/\b(19|20)\d{2}\b/);
           formattedHits.push({
             plasmid: graphId || rawAcc,
             in_graph: !!graphId,
-            identity: identity.toFixed(1),
-            query_cover: queryCover.toFixed(1),
+            raw_identity: rawIdentity,
+            raw_query_cover: rawQueryCover,
+            raw_mash_dist: rawMashDist,
+            identity: rawIdentity.toFixed(1),
+            query_cover: rawQueryCover.toFixed(1),
             shared_hashes: sharedHashes,
             mash_dist: mashDist,
             evalue,
@@ -1186,19 +1318,33 @@
               row.NUCCORE_Length || row.LENGTH || row.length ||
               (nodeAttrs && nodeAttrs.length_bp) || 0
             ),
-            host: row.TAXONOMY_species || row.BIOSAMPLE_host || "",
-            country: row.LOC_country || ""
+            host: String(row.TAXONOMY_species || row.BIOSAMPLE_host || "").replace(/_/g, " ").trim(),
+            country: String(row.LOC_country || row.LOCATION_name || "").trim(),
+            year: yearMatch ? yearMatch[0] : "",
+            rep_type: String(row.plasmidfinder || row["rep_type(s)"] || row.rep_types || "").trim(),
+            mobility: String(row.predicted_mobility || row.mobility || "").trim(),
+            amr_genes: String(row.amr_genes || "").trim()
           });
         }
       });
 
-      formattedHits.sort((a, b) =>
-        (+b.identity - +a.identity) || (+b.bitscore - +a.bitscore)
-      );
+      formattedHits.sort((a, b) => {
+        if (searchType !== "blastn") {
+          return (a.raw_mash_dist - b.raw_mash_dist) ||
+                 (b.raw_identity - a.raw_identity) ||
+                 (b.raw_query_cover - a.raw_query_cover) ||
+                 (a.evalue - b.evalue);
+        }
+        return (b.raw_identity - a.raw_identity) ||
+               (b.bitscore - a.bitscore) ||
+               (a.evalue - b.evalue);
+      });
 
       const res = {
         method: searchType,
+        all_hits: formattedHits,
         hits: formattedHits.slice(0, maxHits),
+        max_hits: maxHits,
         query_length: queryLen,
         min_identity: minId,
         min_coverage: minCov,
@@ -1222,7 +1368,22 @@
   // One dot per country, at the centre of its largest landmass. Dot AREA is
   // proportional to the number of plasmids from that country.
   const SVGNS = "http://www.w3.org/2000/svg";
-  const COUNTRY_NORM = { "Hong Kong": "China", "US": "USA", "Czechia": "Czech Republic", "The Gambia": "Gambia" };
+  const COUNTRY_NORM = {
+    "Hong Kong": "China", "Macau": "China", "Macao": "China",
+    "US": "USA", "United States": "USA", "United States of America": "USA",
+    "UK": "United Kingdom",
+    "Czechia": "Czech Republic",
+    "The Gambia": "Gambia",
+    "State of Palestine": "Palestine",
+    "DR Congo": "Democratic Republic of the Congo",
+    "Dem. Rep. Congo": "Democratic Republic of the Congo",
+    "Viet Nam": "Vietnam",
+    "Republic of Korea": "South Korea", "Korea": "South Korea",
+    "Russian Federation": "Russia",
+    "Turkiye": "Turkey", "Türkiye": "Turkey",
+    "Lao PDR": "Laos",
+    "Ivory Coast": "Côte d'Ivoire", "Cote d'Ivoire": "Côte d'Ivoire"
+  };
   const normCountry = c => { c = String(c || "").trim(); return COUNTRY_NORM[c] || c; };
   const plural = (n, w, ws) => `${n.toLocaleString()} ${n === 1 ? w : (ws || w + "s")}`;
   let mapView = null;   // { title, counts: [[country, n]], noCountry, what, onCountry }
@@ -1311,8 +1472,11 @@
   const TL_OTHER = "#a3a39c";
   const spName = s => s.replace(/_/g, " ");
   function showTimeline(cid) {
-    const T = (window.COMMUNITY_TIMELINE || {})[cid]; if (!T) return;
-    const names = Object.keys(T.series), nY = T.series[names[0]].length;
+    const T = (window.COMMUNITY_TIMELINE || {})[cid]; if (!T || !T.series) return;
+    const names = Object.keys(T.series);
+    if (!names.length) return;
+    const nY = T.series[names[0]].length;
+    if (!nY) return;
     const col = (s, i) => s === "Other species" ? TL_OTHER : TL_COLORS[i];
     const totals = Array.from({ length: nY }, (_, k) => names.reduce((t, s) => t + T.series[s][k], 0));
     const grand = totals.reduce((a, b) => a + b, 0), ymax = Math.max(1, ...totals);
@@ -1327,7 +1491,7 @@
     // chart geometry
     const W = 1000, H = 360, L = 44, R = 10, Tp = 10, B = 28, pw = W - L - R, ph = H - Tp - B;
     const step = pw / nY, bw = Math.max(2, Math.min(28, step - 3));
-    const nice = v => { const p = Math.pow(10, Math.floor(Math.log10(v))); return [1, 2, 2.5, 5, 10].map(m => m * p).find(m => m >= v); };
+    const nice = v => { if (!(v > 0)) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))); return [1, 2, 2.5, 5, 10].map(m => m * p).find(m => m >= v) || 10 * p; };
     const tick = nice(ymax / 4), top = Math.ceil(ymax / tick) * tick, Y = v => Tp + ph - v / top * ph;
     let g = "";
     for (let v = 0; v <= top; v += tick) g += `<line class="grid" x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${L - 6}" y="${Y(v) + 4}" text-anchor="end">${v}</text>`;
@@ -1376,9 +1540,22 @@
     if (groupSel !== null) selectGroup(groupSel);     // second Escape clears the legend group
   });
   $("blastRun").onclick = runBlast;
-  $("blastNoHub").onchange = () => { if (!lastResult) return; renderResults(lastResult);
-    if (hits.size) { hits = new Map(); shownHits(lastResult).forEach((h, i) => {
-      if (h.in_graph && graph.hasNode(h.plasmid)) hits.set(h.plasmid, Object.assign({ rank: i + 1 }, h)); }); select(null); } };
+
+  function refreshSearchView() {
+    if (!lastResult) return;
+    renderResults(lastResult);
+    if (hits.size) {
+      hits = new Map();
+      shownHits(lastResult).forEach((h, i) => {
+        if (h.in_graph && graph.hasNode(h.plasmid)) hits.set(h.plasmid, Object.assign({ rank: i + 1 }, h));
+      });
+      select(null);
+    }
+  }
+  $("blastNoHub").onchange = refreshSearchView;
+  $("blastInDbOnly").onchange = refreshSearchView;
+  $("blastMax").onchange = refreshSearchView;
+
   $("blastFile").onchange = e => {
     const f = e.target.files[0]; if (!f) return;
     const rd = new FileReader(); rd.onload = () => { $("blastSeq").value = rd.result; }; rd.readAsText(f);
@@ -1420,7 +1597,11 @@
     setFocus(); showInfo(selected); renderer.refresh();
   };
   document.getElementById("labels").onchange = e => { showAll = e.target.checked; renderer.refresh(); };
-  document.getElementById("crossEdges").onchange = e => { showCross = e.target.checked; renderer.refresh(); };
+  document.getElementById("crossEdges").onchange = e => {
+    showCross = e.target.checked;
+    renderer.refresh();
+    if (!selected && !hits.size && groupSel === null) showInfo(null);
+  };
 
   const dl = document.getElementById("plasmid-list"), byAcc = new Map();
   graph.forEachNode((n, a) => {
@@ -1433,8 +1614,18 @@
     if (hit) select(hit, true);
   };
 
+  window.explorer = {
+    graph,
+    renderer,
+    fitGraph,
+    buildHitsTsv,
+    filterSearchHits,
+    setLastResultForTest: r => { lastResult = r; renderResults(r); }
+  };
+
   document.getElementById("summary").innerHTML = summary();
 })();
 </script>
 </body>
 </html>
+

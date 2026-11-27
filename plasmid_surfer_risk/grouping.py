@@ -1,36 +1,10 @@
 """
 Grouping plasmids into near-identical families.
-
-WHY THIS MODULE IS THE MOST IMPORTANT ONE IN THE REPO
------------------------------------------------------
-PLSDB is full of near-duplicates: the same epidemic plasmid sequenced in 40
-different isolates. If you do a random train/test split, the same plasmid ends
-up on both sides and your R^2 goes to 0.95 while the model has learned
-nothing. Every published plasmid-ML paper that reports suspiciously good
-numbers has made this mistake.
-
-So we need groups, and we use them for TWO things:
-
-  1. Cross-validation: whole groups go to train or to test, never split.
-  2. The label itself: "dissemination success" is a property of a plasmid
-     FAMILY (how widely has this lineage been observed?), not of one record.
-
-Three possible sources of grouping, in order of preference:
-
-  PLING communities      -- best. Uses DCJ-indel distance, which respects
-                            rearrangements. Use as soon as the run finishes.
-  Mash similarity graph  -- plsdb_mashdb_sim.tsv gives ~525k similar pairs over
-                            ~32k plasmids. Connected components of that graph
-                            are a good stand-in and are available RIGHT NOW.
-  MOB-suite clusters     -- primary_cluster_id in typing.csv, 100% coverage.
-                            Used as a fallback for the ~40k plasmids that have
-                            no edge in the Mash graph.
-
-We combine Mash components with MOB fallback so every plasmid gets a group.
 """
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -46,7 +20,7 @@ def _union_find(pairs) -> dict:
         root = x
         while parent[root] != root:
             root = parent[root]
-        while parent[x] != root:          # path compression
+        while parent[x] != root:
             parent[x], x = root, parent[x]
         return root
 
@@ -58,42 +32,41 @@ def _union_find(pairs) -> dict:
 
 
 def mash_components(mash_path: Path) -> pd.Series:
-    """
-    Connected components of the Mash similarity graph.
-
-    plsdb_mashdb_sim.tsv is a headerless two-column edge list of plasmid
-    accessions that Mash considers similar. Returns Series: ACC -> 'mash_<id>'.
-    """
+    """Connected components of the Mash similarity graph."""
     edges = pd.read_csv(mash_path, sep="\t", header=None,
-                        names=["a", "b"], dtype=str)
-    # Guard against the file having a header after all.
-    if edges.iloc[0].a in {"NUCCORE_ACC", "a", "source"}:
+                        names=["a", "b"], dtype=str, encoding="utf-8")
+    if edges.empty:
+        return pd.Series(dtype=str, name="group")
+    if str(edges.iloc[0].a).strip().lower() in {"nuccore_acc", "a", "source", "plasmid_1"}:
         edges = edges.iloc[1:]
+    if edges.empty:
+        return pd.Series(dtype=str, name="group")
     comp = _union_find(edges.itertuples(index=False, name=None))
     s = pd.Series(comp, name="group")
-    # Rename roots to stable short ids
     codes = {root: f"mash_{i}" for i, root in enumerate(sorted(set(s.values)))}
     return s.map(codes)
 
 
-def pling_communities(pling_path: Path) -> pd.Series | None:
-    """
-    Read a PLING community table if it exists.
-
-    Accepts any 2+ column delimited file, with or without a header. Column 1 is
-    the plasmid id, column 2 is the community id. If your PLING output names
-    plasmids by filename (e.g. 'NZ_CP139252.1.fna'), the suffix is stripped.
-    """
+def pling_communities(pling_path: Path, level: str = "subcommunity") -> pd.Series | None:
+    """Read a PLING community table if it exists."""
     if not Path(pling_path).exists():
         return None
-    df = pd.read_csv(pling_path, sep=None, engine="python", dtype=str, header=None)
-    # Drop a header row if the first row does not look like an accession.
-    if not str(df.iloc[0, 0]).replace("_", "").replace(".", "").isalnum() or \
-            str(df.iloc[0, 0]).lower() in {"plasmid", "plasmid_id", "nuccore_acc", "id"}:
+    df = pd.read_csv(pling_path, sep=None, engine="python", dtype=str,
+                     header=None, encoding="utf-8")
+    if df.empty:
+        return pd.Series(dtype=str, name="group")
+    first = str(df.iloc[0, 0]).strip()
+    if not first.replace("_", "").replace(".", "").isalnum() or \
+            first.lower() in {"plasmid", "plasmid_id", "nuccore_acc", "id"}:
         df = df.iloc[1:]
-    ids = (df.iloc[:, 0].astype(str)
+    if df.empty:
+        return pd.Series(dtype=str, name="group")
+    ids = (df.iloc[:, 0].astype(str).str.strip()
            .str.replace(r"\.(fna|fasta|fa|gbk|gff)(\.gz)?$", "", regex=True))
-    comm = "pling_" + df.iloc[:, 1].astype(str)
+    types = df.iloc[:, 1].astype(str).str.strip()
+    if level == "community":
+        types = types.map(lambda t: re.sub(r"_subcommunity_.*$", "", t))
+    comm = "pling_" + types
     s = pd.Series(comm.values, index=ids.values, name="group")
     return s[~s.index.duplicated(keep="first")]
 
@@ -102,17 +75,12 @@ def assign_groups(typing: pd.DataFrame,
                   mash_path: Path,
                   pling_path: Path | None = None,
                   verbose: bool = True) -> pd.DataFrame:
-    """
-    Give every plasmid in `typing` a group id and record where it came from.
-
-    Returns DataFrame indexed by NUCCORE_ACC with columns [group, group_source].
-    """
+    """Give every plasmid in `typing` a group id and record where it came from."""
     accs = typing["NUCCORE_ACC"].astype(str)
     out = pd.DataFrame(index=pd.Index(accs, name="NUCCORE_ACC"))
     out["group"] = pd.NA
     out["group_source"] = pd.NA
 
-    # 1. PLING, if available -- highest priority.
     if pling_path is not None:
         pl = pling_communities(pling_path)
         if pl is not None:
@@ -123,7 +91,6 @@ def assign_groups(typing: pd.DataFrame,
                 print(f"  PLING communities    : {len(hit):>7,} plasmids "
                       f"({pl.loc[hit].nunique():,} communities)", file=sys.stderr)
 
-    # 2. Mash components for whatever PLING did not cover.
     if Path(mash_path).exists():
         mc = mash_components(mash_path)
         todo = out.index[out.group.isna()]
@@ -135,7 +102,6 @@ def assign_groups(typing: pd.DataFrame,
                   f"({pd.Series(mc.reindex(hit)).nunique():,} components)",
                   file=sys.stderr)
 
-    # 3. MOB-suite primary cluster as the catch-all.
     mob = ("mob_" + typing["primary_cluster_id"].astype(str)).values
     mob = pd.Series(mob, index=accs.values)
     mob = mob[~mob.index.duplicated(keep="first")]
@@ -147,7 +113,6 @@ def assign_groups(typing: pd.DataFrame,
               f"({pd.Series(mob.reindex(todo)).nunique():,} clusters)",
               file=sys.stderr)
 
-    # Any plasmid still without a group becomes its own singleton.
     orphan = out.group.isna()
     out.loc[orphan, "group"] = ["solo_" + a for a in out.index[orphan]]
     out.loc[orphan, "group_source"] = "singleton"
@@ -159,3 +124,4 @@ def assign_groups(typing: pd.DataFrame,
               f"(median size {sizes.median():.0f}, max {sizes.max():,})",
               file=sys.stderr)
     return out
+

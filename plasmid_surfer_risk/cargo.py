@@ -22,23 +22,6 @@ TWO THINGS ABOUT amr.tsv YOU MUST KNOW BEFORE USING IT
 2. HALF THE ROWS ARE NOT ANTIBIOTICS. Copper, mercury, arsenic, tellurium and
    quaternary ammonium account for ~50k hits. They do not belong in a clinical
    severity score. They are tracked separately as co-selection features.
-
-DESIGN DECISION: SEVERITY COMES FROM THE PHENOTYPE, NOT FROM A GENE REGEX
---------------------------------------------------------------------------
-An earlier version of this file matched gene names with regexes. That was a
-mistake and it is worth saying why, because it is a trap anyone writing this
-would fall into: OXA numbering is not systematic. blaOXA-48 is a carbapenemase,
-blaOXA-10 is not, blaOXA-72 is (it is an OXA-24/40 variant), blaOXA-437 is
-(OXA-48-like). No regex over OXA numbers is maintainable, and getting it wrong
-silently scores a carbapenemase as an ordinary beta-lactamase.
-
-So severity is driven by the drug classes NCBI and CARD themselves assign.
-Those curations are maintained by people who track the literature full time.
-A small gene-level override table remains, but only for determinants whose
-class strings genuinely understate them.
-
-The severity numbers below are a scientific judgement, not a constant of
-nature. Put the table on a slide and let people argue with it.
 """
 
 from __future__ import annotations
@@ -47,49 +30,41 @@ import re
 
 import pandas as pd
 
-# ---------------------------------------------------------------------------
-# Severity by implicated drug class / agent, 0-1.
-# Matched case-insensitively as substrings against both the AMRFinderPlus
-# `antimicrobial_agent` + `drug_class` and the CARD `drug_class` strings.
-# A determinant's severity is the MAXIMUM over every class it matches.
-# ---------------------------------------------------------------------------
 CLASS_SEVERITY: list[tuple[str, float]] = [
-    ("carbapenem",        1.00),   # loss of the last broadly usable beta-lactam
-    ("colistin",          0.95),
-    ("peptide antibiotic", 0.80),  # CARD's label for mcr and friends
-    ("glycopeptide",      0.90),   # vanA/B
-    ("vancomycin",        0.90),
-    ("oxazolidinone",     0.85),   # linezolid: cfr, optrA, poxtA
-    ("linezolid",         0.85),
-    ("glycylcycline",     0.80),   # tigecycline: tet(X)
-    ("tigecycline",       0.80),
-    ("cephalosporin",     0.65),   # ESBL / AmpC territory
-    ("cephamycin",        0.60),
-    ("monobactam",        0.55),
-    ("penem",             0.50),
-    ("fluoroquinolone",   0.45),
-    ("quinolone",         0.40),
-    ("fosfomycin",        0.40),
-    ("rifamycin",         0.35),
-    ("aminoglycoside",    0.30),
-    ("macrolide",         0.25),
-    ("penam",             0.25),
-    ("beta-lactam",       0.25),   # unqualified: narrow-spectrum by default
-    ("lincosamide",       0.20),
-    ("streptogramin",     0.20),
-    ("phenicol",          0.20),
-    ("tetracycline",      0.15),
-    ("diaminopyrimidine", 0.10),
-    ("trimethoprim",      0.10),
-    ("sulfonamide",       0.10),
-    ("nitroimidazole",    0.15),
-    ("bleomycin",         0.05),
-    ("streptothricin",    0.05),
-    ("kasugamycin",       0.02),
+    ("carbapenem",         1.00),   # loss of the last broadly usable beta-lactam
+    ("colistin",           0.95),
+    ("peptide antibiotic", 0.80),   # CARD's label for mcr and friends
+    ("glycopeptide",       0.90),   # vanA/B
+    ("vancomycin",         0.90),
+    ("oxazolidinone",      0.85),   # linezolid: cfr, optrA, poxtA
+    ("linezolid",          0.85),
+    ("glycylcycline",      0.80),   # tigecycline: tet(X)
+    ("tigecycline",        0.80),
+    ("cephalosporin",      0.65),   # ESBL / AmpC territory
+    ("cephamycin",         0.60),
+    ("monobactam",         0.55),
+    ("penem",              0.50),
+    ("fluoroquinolone",    0.45),
+    ("quinolone",          0.40),
+    ("fosfomycin",         0.40),
+    ("rifamycin",          0.35),
+    ("aminoglycoside",     0.30),
+    ("macrolide",          0.25),
+    ("penam",              0.25),
+    ("beta-lactam",        0.25),   # unqualified: narrow-spectrum by default
+    ("lincosamide",        0.20),
+    ("streptogramin",      0.20),
+    ("phenicol",           0.20),
+    ("tetracycline",       0.15),
+    ("diaminopyrimidine",  0.10),
+    ("trimethoprim",       0.10),
+    ("sulfonamide",        0.10),
+    ("nitroimidazole",     0.15),
+    ("bleomycin",          0.05),
+    ("streptothricin",     0.05),
+    ("kasugamycin",        0.02),
 ]
 
-# Gene-level overrides, applied AFTER the class lookup and taking the maximum.
-# Only for determinants whose curated class strings understate them.
 GENE_OVERRIDE: list[tuple[str, float]] = [
     (r"^MCR-?\d",                 0.95),   # mobile colistin resistance
     (r"^VAN[ABDEGMN]\b",          0.90),
@@ -99,22 +74,21 @@ GENE_OVERRIDE: list[tuple[str, float]] = [
 ]
 
 # Non-antibiotic determinants: excluded from severity, counted separately.
+# Avoid matching bare "acid" against antibiotic names (e.g. fusidic acid,
+# nalidixic acid, oxolinic acid, clavulanic acid, phosphonic acid).
 STRESS_TOKENS = (
     "copper", "silver", "mercury", "arsenic", "nickel", "tellurium", "zinc",
     "cadmium", "quaternary ammonium", "biocide", "gold", "antimony",
     "chromium", "disinfecting agents", "efflux", "organomercury",
-    "phenylmercury", "acid",
+    "phenylmercury", "acid resistance",
 )
+_BARE_ACID_RE = re.compile(r"\bacid\b", re.I)
 
 _OVERRIDE = [(re.compile(p, re.I), w) for p, w in GENE_OVERRIDE]
 
 
 def normalise_gene(symbol) -> str:
-    """
-    Display name: strip the bla prefix and uppercase.
-
-    'blaKPC-2' -> 'KPC-2'. This is what gets shown to the user.
-    """
+    """Display name: strip the bla prefix and uppercase."""
     s = str(symbol).strip()
     if not s or s.lower() in {"nan", "none", "na", "-"}:
         return ""
@@ -123,21 +97,7 @@ def normalise_gene(symbol) -> str:
 
 
 def dedup_key(gene_norm: str) -> str:
-    """
-    Matching key used to merge the two annotators' calls for the same gene.
-
-    AMRFinderPlus and CARD punctuate differently -- mph(A) vs mphA,
-    msr(E) vs msrE, aac(6')-Ib vs AAC(6')-IB -- so all parentheses, primes,
-    hyphens and spaces are removed before comparison.
-
-    KNOWN LIMITATION: this does not merge allele-numbering differences such as
-    rmtB vs rmtB1, or aadA vs aadA1. Those still count as two determinants, so
-    `n_amr_genes` is a slight over-count for dual-annotated plasmids. It does
-    not affect `cargo_severity` meaningfully, because severity is driven by the
-    single worst determinant plus a saturating class-breadth term, and the
-    duplicated pair shares a class. Worth fixing if you ever report gene counts
-    as a headline number.
-    """
+    """Matching key used to merge the two annotators' calls for the same gene."""
     return re.sub(r"[^A-Z0-9/]", "", gene_norm.upper())
 
 
@@ -147,14 +107,21 @@ def _class_text(drug_class, agent) -> str:
     return " ; ".join(bits).lower()
 
 
+def _has_antibiotic_class(class_text: str) -> bool:
+    return any(token in class_text for token, _ in CLASS_SEVERITY)
+
+
 def is_stress(class_text: str) -> bool:
-    return any(tok in class_text for tok in STRESS_TOKENS)
+    """True when class_text reflects metal/biocide/stress rather than an antibiotic class."""
+    if _has_antibiotic_class(class_text):
+        return False
+    if any(tok in class_text for tok in STRESS_TOKENS):
+        return True
+    return bool(_BARE_ACID_RE.search(class_text))
 
 
 def severity_of(gene_norm: str, class_text: str) -> float:
     """Severity of one determinant: worst implicated class, then overrides."""
-    if is_stress(class_text):
-        return 0.0
     sev = 0.0
     for token, w in CLASS_SEVERITY:
         if token in class_text:
@@ -162,6 +129,8 @@ def severity_of(gene_norm: str, class_text: str) -> float:
     for rx, w in _OVERRIDE:
         if rx.search(gene_norm):
             sev = max(sev, w)
+    if sev == 0.0 and is_stress(class_text):
+        return 0.0
     return sev
 
 
@@ -175,14 +144,7 @@ def worst_class_of(class_text: str) -> str:
 
 
 def combine(severities) -> float:
-    """
-    Collapse per-determinant severities into one 0-1 cargo score.
-
-    Dominated by the single worst determinant -- one NDM already makes a
-    plasmid maximally concerning -- plus a saturating bonus for breadth of
-    co-resistance. This avoids the classic failure where ten tet/sul genes
-    outrank one carbapenemase.
-    """
+    """Collapse per-determinant severities into one 0-1 cargo score."""
     sev = [s for s in severities if s > 0]
     if not sev:
         return 0.0
@@ -192,17 +154,7 @@ def combine(severities) -> float:
 
 
 def cargo_table(amr: pd.DataFrame) -> pd.DataFrame:
-    """
-    Collapse long-format AMR annotation to one row per plasmid.
-
-    Handles the amrfinderplus/rgi mixture and deduplicates determinants.
-
-    Input  : amr.tsv as a DataFrame. Needs NUCCORE_ACC, gene_symbol and
-             drug_class; antimicrobial_agent is used when present.
-    Output : indexed by NUCCORE_ACC, columns
-             cargo_severity, n_amr_genes, n_amr_classes, n_stress_genes,
-             worst_class, amr_gene_list, n_annotators
-    """
+    """Collapse long-format AMR annotation to one row per plasmid."""
     df = amr.copy()
     if "antimicrobial_agent" not in df.columns:
         df["antimicrobial_agent"] = None
@@ -217,11 +169,6 @@ def cargo_table(amr: pd.DataFrame) -> pd.DataFrame:
         for dc, ag in zip(df["drug_class"], df["antimicrobial_agent"])
     ]
 
-    # --- DEDUPLICATION ----------------------------------------------------
-    # One row per (plasmid, determinant), matched on the punctuation-free key.
-    # Where both annotators called the same gene, their class strings are
-    # concatenated so neither annotator's detail is lost, and the determinant
-    # is scored once.
     merged = (df.groupby(["NUCCORE_ACC", "gene_key"], sort=False)
                 .agg(gene_norm=("gene_norm", "first"),
                      class_text=("class_text", lambda s: " ; ".join(sorted(set(s)))),
@@ -230,7 +177,7 @@ def cargo_table(amr: pd.DataFrame) -> pd.DataFrame:
 
     merged["severity"] = [severity_of(g, c)
                           for g, c in zip(merged.gene_norm, merged.class_text)]
-    merged["stress"] = merged.class_text.map(is_stress)
+    merged["stress"] = (merged["severity"] == 0.0) & merged.class_text.map(is_stress)
     merged["worst_class"] = merged.class_text.map(worst_class_of)
 
     abx = merged[~merged.stress]
@@ -252,7 +199,6 @@ def cargo_table(amr: pd.DataFrame) -> pd.DataFrame:
     stress_counts = (merged[merged.stress]
                      .groupby("NUCCORE_ACC").gene_norm.nunique())
 
-    # Plasmids that appear only via stress genes still get a row (severity 0).
     only_stress = set(stress_counts.index) - set(out.index)
     if only_stress:
         extra = pd.DataFrame(index=sorted(only_stress))
@@ -268,3 +214,4 @@ def cargo_table(amr: pd.DataFrame) -> pd.DataFrame:
                              .fillna(0).astype(int))
     out.index.name = "NUCCORE_ACC"
     return out
+

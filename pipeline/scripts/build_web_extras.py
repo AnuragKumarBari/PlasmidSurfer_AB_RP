@@ -5,31 +5,13 @@ Build the two community files the website's maps and timelines read:
     community_countries.js   plasmids per country, for EVERY member of each
                              PLING community in PLSDB (not only K. pneumoniae)
     community_timeline.js    plasmids per year and host species, same members
-
-Both are computed over the WHOLE community in PLSDB, so the "Show on map" and
-"Show timeline" buttons can show when and where a lineage reached other genera.
-Only communities that appear in the website's data.js are written.
-
-Country and year come from plasmidsurfer.metadata.load_metadata(), the same
-cleaning the scores and the community-epidemiology panel use, so the numbers
-agree with the panel. "Year" is the year of the NCBI nucleotide record
-(NUCCORE_CreateDate): PLSDB has no true collection date.
-
-Usage
------
-    python scripts/build_web_extras.py \
-        --pling-typing data/typing.tsv \
-        --nuccore      data/nuccore.csv \
-        --taxonomy     data/taxonomy.csv \
-        --biosample    data/biosample.csv \
-        --data-js      wesbite/data.js \
-        --out-dir      wesbite/
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -37,14 +19,14 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from plasmidsurfer import metadata as meta_mod  # noqa: E402
 
-# Same merges as the community panel / world map.
 COUNTRY_NORM = {"Hong Kong": "China", "US": "USA",
                 "Czechia": "Czech Republic", "The Gambia": "Gambia"}
-TOP_SPECIES = 7          # the rest fold into "Other species" (one grey bar)
+TOP_SPECIES = 7
+_EXT_RE = re.compile(r"\.(fna|fasta|fa|gbk|gff)(\.gz)?$", re.I)
 
 
 def read_communities(data_js: Path) -> set[str]:
-    s = data_js.read_text()
+    s = data_js.read_text(encoding="utf-8")
     d = json.loads(s[s.index("{"):s.rindex("}") + 1])
     return set(d.get("communities", {}))
 
@@ -52,10 +34,12 @@ def read_communities(data_js: Path) -> set[str]:
 def read_typing(path: Path) -> dict[str, str]:
     """PLING typing.tsv (plasmid <tab> type) -> {plasmid: 'pling_' + type}."""
     out = {}
-    with open(path) as fh:
+    with open(path, encoding="utf-8") as fh:
         for line in fh:
-            p, _, t = line.rstrip("\n").partition("\t")
-            if p and p != "plasmid" and t:
+            p, _, t = line.rstrip("\r\n").partition("\t")
+            p = _EXT_RE.sub("", p.strip())
+            t = t.strip()
+            if p and p.lower() not in {"plasmid", "plasmid_id", "id"} and t:
                 out[p] = "pling_" + t
     return out
 
@@ -97,20 +81,29 @@ def main() -> None:
         if y is None or y != y:
             no_year[comm] += 1
         else:
-            years[comm][sp][int(y)] += 1
+            yi = int(y)
+            if 1950 < yi < 2100:
+                years[comm][sp][yi] += 1
+            else:
+                no_year[comm] += 1
 
     # ---- community_countries.js -------------------------------------------
+    a.out_dir.mkdir(parents=True, exist_ok=True)
     cc = {k: dict(v.most_common()) for k, v in countries.items()}
     (a.out_dir / "community_countries.js").write_text(
         "// Plasmids per country for EVERY member of each PLING community (all of PLSDB, not only\n"
         "// the K. pneumoniae plasmids drawn in the graph). The empty key holds plasmids with no country.\n"
         "// Built by scripts/build_web_extras.py; Hong Kong is counted under China, as in data.js.\n"
-        "window.COMMUNITY_COUNTRIES = " + json.dumps(cc, separators=(",", ":")) + ";\n")
+        "window.COMMUNITY_COUNTRIES = " + json.dumps(cc, separators=(",", ":")) + ";\n",
+        encoding="utf-8",
+    )
 
     # ---- community_timeline.js --------------------------------------------
     tl = {}
     for comm, by_sp in years.items():
         ys = sorted({y for cnt in by_sp.values() for y in cnt})
+        if not ys:
+            continue
         y0, y1 = ys[0], ys[-1]
         totals = Counter({s: sum(c.values()) for s, c in by_sp.items()})
         top = [s for s, _ in totals.most_common(TOP_SPECIES)]
@@ -125,7 +118,9 @@ def main() -> None:
         "// Plasmids per year and host species for EVERY member of each PLING community (all of PLSDB).\n"
         "// Year = year of the NCBI nucleotide record (NUCCORE_CreateDate), the same year data.js shows.\n"
         f"// series: top {TOP_SPECIES} species (by total) + 'Other species'; arrays run from y0, one value per year.\n"
-        "window.COMMUNITY_TIMELINE = " + json.dumps(tl, separators=(",", ":")) + ";\n")
+        "window.COMMUNITY_TIMELINE = " + json.dumps(tl, separators=(",", ":")) + ";\n",
+        encoding="utf-8",
+    )
 
     print(f"communities in data.js : {len(want):,}", file=sys.stderr)
     print(f"written                : {len(cc):,} (countries), {len(tl):,} (timeline)", file=sys.stderr)
@@ -135,3 +130,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

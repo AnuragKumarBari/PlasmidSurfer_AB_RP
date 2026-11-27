@@ -25,10 +25,6 @@ Usage
         --taxonomy data/taxonomy.csv \
         --biosample data/biosample.csv \
         --out out/klebsiella_scores.tsv
-
-Either --kleborate or --amr is required. If Kleborate is not ready yet, run
-with --amr to exercise the whole pipeline on AMRFinder output and swap later;
-the AMR score is the only part that changes.
 """
 
 from __future__ import annotations
@@ -59,8 +55,6 @@ from plasmidsurfer import grouping, kleb_scores, metadata as meta_mod
 from plasmidsurfer import ranking
 
 
-# Display label for PLING hub plasmids. They are not a lineage -- see the
-# long comment where it is applied.
 HUB_LABEL = "hub plasmid"
 
 
@@ -70,9 +64,12 @@ def log(m: str) -> None:
 
 def read_any(path: Path) -> pd.DataFrame:
     sep = "\t" if path.suffix.lower() in {".tsv", ".txt"} else ","
-    df = pd.read_csv(path, sep=sep, low_memory=False)
+    df = pd.read_csv(path, sep=sep, low_memory=False, encoding="utf-8")
     if df.shape[1] == 1:
-        df = pd.read_csv(path, sep="," if sep == "\t" else "\t", low_memory=False)
+        df = pd.read_csv(
+            path, sep="," if sep == "\t" else "\t",
+            low_memory=False, encoding="utf-8",
+        )
     return df
 
 
@@ -109,10 +106,7 @@ def main() -> None:
     ap.add_argument("--ids", type=Path, default=None,
                     help="explicit list of plasmids to score (one accession "
                          "per line, or a table whose first column is the "
-                         "accession). Use this when your team has a canonical "
-                         "set -- it overrides --genus and removes any chance "
-                         "of the tool re-deriving a slightly different "
-                         "population")
+                         "accession).")
     ap.add_argument("--genus", default="Klebsiella",
                     help="restrict to this host genus (default Klebsiella)")
     ap.add_argument("--out", type=Path, default=Path("out/klebsiella_scores.tsv"))
@@ -134,20 +128,14 @@ def main() -> None:
         md = meta_mod.load_metadata(args.nuccore, args.taxonomy, args.biosample)
 
     # ---- restrict the population ------------------------------------------
-    #
-    # An explicit id list always wins. Deriving the set from a genus looked
-    # convenient but silently disagreed with the team's own list: a genus
-    # filter on NCBI taxonomy gives 12,213 Klebsiella plasmids, while their
-    # canonical set is 10,116 -- K. pneumoniae only, and only those PLING
-    # actually processed. Both are defensible; having two is not.
     if args.ids and args.ids.exists():
         raw = pd.read_csv(args.ids, sep=None, engine="python", dtype=str,
-                          header=None, nrows=1)
+                          header=None, nrows=1, encoding="utf-8")
         first = str(raw.iloc[0, 0]).strip().lower()
         has_header = first in {"plasmid", "plasmid_id", "nuccore_acc", "id",
                                "accession", "hub_plasmids"}
         ids = pd.read_csv(args.ids, sep=None, engine="python", dtype=str,
-                          header=0 if has_header else None)
+                          header=0 if has_header else None, encoding="utf-8")
         wanted = set(ids.iloc[:, 0].astype(str).str.strip())
         before = len(typing)
         typing = typing[typing.NUCCORE_ACC.isin(wanted)]
@@ -162,15 +150,12 @@ def main() -> None:
         typing = typing[typing.NUCCORE_ACC.isin(set(keep))]
         log(f"  restricted to {args.genus:<12} : {len(typing):,} plasmids")
     else:
-        log(f"  !! no metadata and no --ids; scoring everything")
+        log("  !! no metadata and no --ids; scoring everything")
 
     if not len(typing):
         raise SystemExit(f"No {args.genus} plasmids found.")
 
     # ---- length filter ----------------------------------------------------
-    # Sub-kilobase "plasmids" are mostly assembly fragments and tiny cryptic
-    # replicons. They carry no cargo, have no machinery, and their scores are
-    # noise that still occupies a dot on the map.
     if args.min_length and "size" in typing.columns:
         sz = pd.to_numeric(typing["size"], errors="coerce")
         before = len(typing)
@@ -197,13 +182,18 @@ def main() -> None:
     # ---- AMR score --------------------------------------------------------
     log("\nAMR score (ranked tiers -- see plasmidsurfer/ranking.py)")
     if args.amrfinder_xlsx and args.amrfinder_xlsx.exists():
-        # One row per gene hit, which is exactly what the ladder wants. We
-        # take the gene SYMBOL rather than the class column: AMRFinder's
-        # Class is "BETA-LACTAM" for both blaTEM-1 and blaNDM-5, so scoring
-        # off the class alone would put a carbapenemase and a narrow-spectrum
-        # penicillinase in the same tier.
         raw = pd.read_excel(args.amrfinder_xlsx, sheet_name="Raw_AMRFinder")
         raw.columns = [str(c).strip() for c in raw.columns]
+        pid_col = next(
+            (c for c in raw.columns
+             if c.lower() in ("plasmid", "plasmid_id", "nuccore_acc",
+                              "contig id", "sequence id", "accession", "id")),
+            raw.columns[0],
+        )
+        raw[pid_col] = (
+            raw[pid_col].astype(str).str.strip()
+            .str.replace(r"\.(fna|fasta|fa|gbk|gff)(\.gz)?$", "", regex=True)
+        )
         sym = next((c for c in raw.columns
                     if c.lower() in ("element symbol", "gene_symbol",
                                      "gene symbol", "symbol")), None)
@@ -217,7 +207,7 @@ def main() -> None:
             raw = raw[raw[typ].astype(str).str.upper().eq("AMR")]
             log(f"  kept {len(raw):,} AMR rows of {before:,} "
                 f"(dropped STRESS and VIRULENCE)")
-        gene_lists = (raw.groupby("plasmid")[sym]
+        gene_lists = (raw.groupby(pid_col)[sym]
                       .apply(lambda g: ";".join(sorted(set(
                           str(x).strip() for x in g if str(x).strip())))))
         log(f"  source                   : AMRFinderPlus workbook "
@@ -253,7 +243,6 @@ def main() -> None:
     log("  tier distribution:")
     for k, v in mob.mobility_tier.value_counts().items():
         log(f"    {k:<20} {v:>6,}")
-    # Carried through for display in the viewer and the info panel.
     tt = typing.drop_duplicates("NUCCORE_ACC").set_index("NUCCORE_ACC")
     for src, dst in [("size", "length_bp"), ("gc", "gc"),
                      ("num_contigs", "num_contigs")]:
@@ -297,7 +286,7 @@ def main() -> None:
         d["community"] = mc.reindex(d.index)
         miss = d["community"].isna()
         d.loc[miss, "community"] = ["solo_" + a for a in d.index[miss]]
-        log(f"  source                   : Mash components (PLING stand-in)")
+        log("  source                   : Mash components (PLING stand-in)")
     else:
         raise SystemExit("Provide --pling (preferred) or --mash.")
 
@@ -309,32 +298,22 @@ def main() -> None:
     hub_ids = None
     if args.hubs and args.hubs.exists():
         hb = read_any(args.hubs)
-        hub_ids = set(hb.iloc[:, 0].astype(str))
+        hub_ids = set(hb.iloc[:, 0].astype(str).str.strip())
         log(f"  PLING hubs               : {len(hub_ids):,} "
             f"({len(hub_ids & set(d.index)):,} in this genus)")
     else:
         log("  no --hubs given; hub connectivity contributes 0")
     spread = ranking.spread_score(d, hub_ids=hub_ids)
 
-    for c in ["n_countries", "n_compartments", "n_hubs", "spread_score"]:
+    for c in ["n_countries", "n_compartments", "n_hubs", "is_hub", "spread_score"]:
         if c in d.columns:
             d = d.drop(columns=[c])
     d = d.join(spread.drop(columns=["community", "community_size"]))
+    d["is_hub"] = d["is_hub"].fillna(False).astype(bool)
     log(f"  spread_score             : mean {d.spread_score.mean():.3f}  "
         f"sd {d.spread_score.std():.3f}")
 
     # ---- hub plasmids get a display label, not a community ----------------
-    #
-    # PLING pulls out the plasmids that bridge many communities BEFORE
-    # detecting communities, so a hub has no community assignment at all and
-    # arrives here as its own singleton. That is correct for SCORING -- a hub
-    # has no lineage, so its community score is rightly NaN.
-    #
-    # But for display they should read as one group, the way PLING presents
-    # them. The relabel happens HERE, after community_scores() has already
-    # run: doing it earlier would lump all 1,151 hubs into a single
-    # pseudo-lineage and compute a "what does my lineage carry" figure over a
-    # bag of unrelated bridging plasmids, which would be nonsense.
     if hub_ids:
         is_hub_row = d.index.isin(hub_ids)
         if is_hub_row.any():
@@ -349,17 +328,12 @@ def main() -> None:
     d["Community_score_B"] = kleb_scores.to_percentile(d.community_B)
     d["Ecology_score"] = kleb_scores.to_percentile(d.ecology_score)
     d["Spread_score"] = kleb_scores.to_percentile(d.spread_score)
-    # Variant C is a rare-event flag, not a ranking: most plasmids are at 0,
-    # so a percentile of it would be meaningless. Report the raw gap and a
-    # boolean.
     d["Community_gap"] = d.community_C
-    # potential_wave now comes from community_scores(), which requires four
-    # conditions rather than a bare gap threshold -- see kleb_scores.py.
     d["potential_wave"] = d["potential_wave"].fillna(False).astype("boolean")
 
     args.out.parent.mkdir(parents=True, exist_ok=True)
     d.index.name = "plasmid"
-    d.to_csv(args.out, sep="\t")
+    d.to_csv(args.out, sep="\t", encoding="utf-8")
     log(f"\nWrote {args.out}  ({len(d):,} plasmids x {d.shape[1]} columns)")
 
     # ---- the redundancy report -------------------------------------------
@@ -391,7 +365,6 @@ def main() -> None:
         print(f"  {c:<16} n={len(s):>6,}  mean {s.mean():.3f}  "
               f"sd {s.std():.3f}  min {s.min():.3f}  max {s.max():.3f}")
 
-    # The headline object: empty now, good vehicle, loaded relatives.
     cand = d[(d.potential_wave.fillna(False)) & (d.Mobility_score > 60)]
     print(f"\n'POTENTIAL WAVE' plasmids -- mobile, and their lineage has been seen")
     print(f"carrying something substantially worse than they do: {len(cand):,}")
@@ -406,3 +379,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

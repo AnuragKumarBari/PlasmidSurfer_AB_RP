@@ -4,38 +4,7 @@ Backbone feature matrix.
 THE ONE RULE THIS MODULE ENFORCES
 ----------------------------------
 Nothing that went into the LABEL may come out as a FEATURE, and no resistance
-cargo may be used to predict dissemination. If either leaks, the model becomes
-a tautology and the whole project collapses under the first good question at
-the poster.
-
-BANNED, and actively asserted against at the bottom of this file:
-
-  * primary_cluster_id / secondary_cluster_id  -- these ARE the grouping, so
-    they encode group size, which is a third of the label.
-  * mash_nearest_neighbor / mash_neighbor_identification -- the host proxy used
-    to build the label.
-  * observed_host_range_* / predicted_host_range_* -- literally the label.
-  * every AMR gene from amr.tsv -- this is the cargo term, which is multiplied
-    in afterwards. If the model could see it, it would learn "carbapenemase =
-    dangerous" and we would have built a very expensive abricate.
-
-WHAT IS ALLOWED: the mobilisation and maintenance machinery, i.e. the vehicle
-rather than its payload.
-
-  size, GC, contig count         basic sequence properties
-  replicon types (rep_cluster)   from MOB-suite; the backbone's identity
-  Inc groups                     from PlasmidFinder; the classical typing
-  relaxase (MOB) type            conjugative machinery
-  MPF type                       mating pair formation system
-  oriT presence                  origin of transfer
-  predicted_mobility             MOB-suite's conjugative/mobilisable/non- call
-  PMLST scheme present           proxy for being a well-studied epidemic type
-
-ARGUABLE CASE: metal and biocide resistance (copper, mercury, QAC). These are
-co-selection drivers and genuinely predict persistence, but they come from the
-same file as the antibiotic cargo. They are OFF by default and enabled with
---include-stress. Run it both ways and report the difference; if it barely
-moves, say so and leave it off.
+cargo may be used to predict dissemination.
 """
 
 from __future__ import annotations
@@ -48,7 +17,6 @@ import pandas as pd
 
 from . import config
 
-# Columns from typing.csv that must never become features.
 BANNED_TYPING_COLS = {
     "primary_cluster_id", "secondary_cluster_id",
     "mash_nearest_neighbor", "mash_neighbor_distance",
@@ -59,12 +27,26 @@ BANNED_TYPING_COLS = {
     "md5", "associated_pmid(s)", "NUCCORE_ACC",
 }
 
+_MISSING_TOKENS = {"", "-", "nan", "none", "na"}
+
 
 def _split_multi(cell) -> list[str]:
     """MOB-suite packs multi-valued fields as comma-separated strings."""
-    if not isinstance(cell, str) or not cell.strip() or cell.strip().lower() == "nan":
+    if not isinstance(cell, str):
         return []
-    return [p.strip() for p in cell.split(",") if p.strip()]
+    s = cell.strip()
+    if s.lower() in _MISSING_TOKENS:
+        return []
+    return [
+        p.strip() for p in s.split(",")
+        if p.strip() and p.strip().lower() not in _MISSING_TOKENS
+    ]
+
+
+def _is_present_series(series: pd.Series) -> pd.Series:
+    """Return 1/0 Series checking for real values (excluding '-', 'nan', 'none', 'na')."""
+    s = series.fillna("").astype(str).str.strip().str.lower()
+    return (~s.isin(_MISSING_TOKENS)).astype(int)
 
 
 def _multihot(series: pd.Series, prefix: str, min_count: int) -> pd.DataFrame:
@@ -89,17 +71,10 @@ def _multihot(series: pd.Series, prefix: str, min_count: int) -> pd.DataFrame:
 
 
 def inc_family(replicon: str) -> str:
-    """
-    Collapse a PlasmidFinder allele to its Inc family.
-
-    'IncFII(pRSB107)_1__AJ851089' -> 'IncFII'
-    'Col(pHAD28)'                 -> 'Col'
-    Keeps the biologically meaningful level and stops 277 allele labels from
-    becoming 277 almost-empty columns.
-    """
+    """Collapse a PlasmidFinder allele to its Inc family."""
     s = str(replicon)
-    s = re.split(r"_\d+__", s)[0]           # drop allele + accession suffix
-    s = re.sub(r"\(.*?\)", "", s)           # drop parenthetical variant
+    s = re.split(r"_\d+__", s)[0]
+    s = re.sub(r"\(.*?\)", "", s)
     s = re.sub(r"_\d+$", "", s)
     return s.strip() or "unknown"
 
@@ -121,17 +96,15 @@ def build_features(typing: pd.DataFrame,
     F["log_size"] = np.log10(pd.to_numeric(t["size"], errors="coerce").clip(lower=1))
     F["gc"] = pd.to_numeric(t["gc"], errors="coerce")
     F["num_contigs"] = pd.to_numeric(t["num_contigs"], errors="coerce").fillna(1)
-    # A plasmid assembled in many contigs is a data-quality signal, not biology.
-    # Kept so the model can discount fragmented records rather than be fooled.
     F["is_fragmented"] = (F["num_contigs"] > 1).astype(int)
 
     # --- mobility machinery -----------------------------------------------
     F["n_rep_types"] = t["rep_type(s)"].map(lambda c: len(_split_multi(c)))
     F["n_relaxases"] = t["relaxase_type(s)"].map(lambda c: len(_split_multi(c)))
     F["has_relaxase"] = (F["n_relaxases"] > 0).astype(int)
-    F["has_mpf"] = t["mpf_type"].notna().astype(int)
-    F["has_orit"] = t["orit_type(s)"].notna().astype(int)
-    F["has_pmlst"] = t["PMLST_scheme"].notna().astype(int)
+    F["has_mpf"] = _is_present_series(t["mpf_type"])
+    F["has_orit"] = _is_present_series(t["orit_type(s)"])
+    F["has_pmlst"] = _is_present_series(t["PMLST_scheme"])
 
     mob = t["predicted_mobility"].astype(str).str.strip().str.lower()
     for lvl in ["conjugative", "mobilizable", "non-mobilizable"]:
@@ -162,7 +135,6 @@ def build_features(typing: pd.DataFrame,
 
     F = F.fillna(0.0)
 
-    # --- the assertion that protects the whole project ---------------------
     _assert_no_leakage(F, include_stress=include_stress)
 
     if verbose:
@@ -191,3 +163,4 @@ def _assert_no_leakage(F: pd.DataFrame, include_stress: bool) -> None:
             + "\nEither remove them or, if you are certain, edit "
               "features._assert_no_leakage and justify it in the write-up."
         )
+

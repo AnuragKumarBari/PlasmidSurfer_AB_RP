@@ -1,49 +1,5 @@
 """
-Joining PLSDB's metadata tables, and cleaning the two messy fields.
-
-THE JOIN
---------
-`nuccore.csv` is the master table and the only bridge between the
-accession-keyed annotation files and the UID-keyed metadata files:
-
-    typing.csv / amr.tsv / plasmidfinder.csv      keyed on NUCCORE_ACC
-                      |
-                 nuccore.csv        NUCCORE_ACC <-> NUCCORE_UID,
-                      |                            TAXONOMY_UID, BIOSAMPLE_UID
-          +-----------+-----------+
-     taxonomy.csv            biosample.csv
-     (host lineage)          (country, ecosystem, disease)
-
-With it, coverage over the 72,556 plasmids in typing.csv is:
-
-    TAXONOMY_species     100.0%      NUCCORE_CreateDate   100.0%
-    TAXONOMY_order        99.4%      LOCATION_name         79.6%
-    TAXONOMY_genus        99.3%      ECOSYSTEM_tags        76.2%
-                                     DISEASE_group         14.1%
-
-TWO FIELDS NEED CLEANING BEFORE THEY ARE USABLE
-
-1. LOCATION_name is free text at wildly varying granularity. Real examples:
-       'USA'
-       'USA,VA'
-       'China,Chengdu,Sichuan'
-       'Leipzig Markt, Markt, center, Mitte, Leipzig, Saxony, 04109, Germany'
-       '37.09N;121E'
-   Taken raw there are 4,663 distinct values, so counting them as "countries"
-   would score a lineage seen in Seville and Madrid as spanning two countries.
-   `country_of()` resolves a country name from any of these shapes.
-
-2. ECOSYSTEM_tags is a comma-separated set drawn from 162 tags, at mixed
-   levels of abstraction ('host_associated', 'blood', 'wastewater', 'soil').
-   `compartments_of()` collapses them into One-Health compartments.
-
-A CAVEAT YOU MUST STATE: NUCCORE_CreateDate IS NOT A COLLECTION DATE
----------------------------------------------------------------------
-It is the date the record was created at NCBI, which can lag isolation by
-years and clusters around submission campaigns. Used here as a coarse proxy
-for "how long has this lineage been circulating in the record", which is
-defensible for a time *span* but not for any claim about a specific year.
-Label it as such on any figure.
+Joining PLSDB's metadata tables, and cleaning LOCATION_name and ECOSYSTEM_tags.
 """
 
 from __future__ import annotations
@@ -55,10 +11,6 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# ---------------------------------------------------------------------------
-# Country resolution
-# ---------------------------------------------------------------------------
-# Canonical names plus the aliases that actually appear in PLSDB.
 _COUNTRY_ALIASES = {
     "usa": "USA", "united states": "USA", "united states of america": "USA",
     "u.s.a.": "USA", "us": "USA",
@@ -83,10 +35,14 @@ _COUNTRY_ALIASES = {
     "taiwan": "Taiwan",
     "republic of the congo": "Congo",
     "democratic republic of the congo": "DR Congo",
+    "dem. rep. congo": "DR Congo",
     "drc": "DR Congo",
     "bosnia and herzegovina": "Bosnia and Herzegovina",
     "trinidad and tobago": "Trinidad and Tobago",
     "papua new guinea": "Papua New Guinea",
+    "guinea-bissau": "Guinea-Bissau",
+    "equatorial guinea": "Equatorial Guinea",
+    "central african republic": "Central African Republic",
     "new zealand": "New Zealand",
     "saudi arabia": "Saudi Arabia",
     "south africa": "South Africa",
@@ -103,6 +59,10 @@ _COUNTRY_ALIASES = {
     "macedonia": "North Macedonia",
     "north macedonia": "North Macedonia",
     "timor-leste": "Timor-Leste", "east timor": "Timor-Leste",
+    "state of palestine": "Palestine",
+    "turkiye": "Turkey", "türkiye": "Turkey",
+    "lao pdr": "Laos",
+    "the gambia": "Gambia",
 }
 
 _COUNTRIES = """
@@ -127,20 +87,18 @@ Yemen Zambia Zimbabwe
 
 _COUNTRY_LOOKUP: dict[str, str] = {c.lower(): c for c in _COUNTRIES}
 _COUNTRY_LOOKUP.update(_COUNTRY_ALIASES)
+_COUNTRY_FALLBACK_ORDER = sorted(
+    ((k, v) for k, v in _COUNTRY_LOOKUP.items() if len(k) > 4),
+    key=lambda kv: -len(kv[0]),
+)
 
-_COORD_RE = re.compile(r"^\s*-?\d+(\.\d+)?\s*[NS]?\s*[;,]\s*-?\d+(\.\d+)?\s*[EW]?\s*$",
-                       re.I)
+_COORD_RE = re.compile(
+    r"^\s*-?\d+(\.\d+)?\s*[NS]?\s*[;,]\s*-?\d+(\.\d+)?\s*[EW]?\s*$", re.I
+)
 
 
 def country_of(location) -> str | float:
-    """
-    Pull a country out of a PLSDB LOCATION_name string.
-
-    Handles 'USA', 'USA,VA', 'China,Chengdu,Sichuan' (country first) and
-    long geocoded addresses ending in the country (country last). Returns NaN
-    for raw coordinates and for anything unrecognised -- better a missing
-    value than a wrong one, since these feed a diversity count.
-    """
+    """Pull a country out of a PLSDB LOCATION_name string."""
     if not isinstance(location, str) or not location.strip():
         return np.nan
     s = location.strip()
@@ -150,8 +108,6 @@ def country_of(location) -> str | float:
     parts = [p.strip().lower() for p in re.split(r"[,;]", s) if p.strip()]
     if not parts:
         return np.nan
-    # Country-first is the most common PLSDB shape, country-last covers
-    # fully geocoded addresses. Check both ends before scanning the middle.
     for cand in (parts[0], parts[-1]):
         hit = _COUNTRY_LOOKUP.get(cand)
         if hit:
@@ -160,20 +116,13 @@ def country_of(location) -> str | float:
         hit = _COUNTRY_LOOKUP.get(p)
         if hit:
             return hit
-    # Last resort: a country name embedded in a longer free-text token.
     low = s.lower()
-    for name, canon in _COUNTRY_LOOKUP.items():
-        if len(name) > 4 and re.search(rf"\b{re.escape(name)}\b", low):
+    for name, canon in _COUNTRY_FALLBACK_ORDER:
+        if re.search(rf"\b{re.escape(name)}\b", low):
             return canon
     return np.nan
 
 
-# ---------------------------------------------------------------------------
-# One-Health compartments
-# ---------------------------------------------------------------------------
-# PLSDB's 162 ecosystem tags collapsed into the compartments that matter for
-# AMR surveillance across the clinical-community-environment interface.
-# A sample can belong to several; that is the point.
 COMPARTMENT_TAGS: dict[str, set[str]] = {
     "human_clinical": {
         "blood", "circulatory_system", "urinary_system", "respiratory_system",
@@ -207,14 +156,7 @@ _TAG_TO_COMPARTMENT = {t: c for c, ts in COMPARTMENT_TAGS.items() for t in ts}
 
 
 def compartments_of(tags) -> str:
-    """
-    Map a comma-separated ECOSYSTEM_tags string to One-Health compartments.
-
-    Returns a comma-separated set, or '' if nothing maps. Note that
-    'host_associated' and 'cell_culture', the two most frequent tags, map to
-    nothing on purpose: they say a sample came from a host or a culture, not
-    which compartment it belongs to, and guessing would manufacture signal.
-    """
+    """Map a comma-separated ECOSYSTEM_tags string to One-Health compartments."""
     if not isinstance(tags, str) or not tags.strip():
         return ""
     found = set()
@@ -225,22 +167,12 @@ def compartments_of(tags) -> str:
     return ",".join(sorted(found))
 
 
-# ---------------------------------------------------------------------------
-# The join
-# ---------------------------------------------------------------------------
 def load_metadata(nuccore_path: Path,
                   taxonomy_path: Path | None = None,
                   biosample_path: Path | None = None,
                   verbose: bool = True) -> pd.DataFrame:
-    """
-    Join nuccore -> taxonomy + biosample and derive the cleaned fields.
-
-    Returns a DataFrame indexed by NUCCORE_ACC with (where available):
-        host_genus, host_species, host_family, host_order, host_phylum,
-        country, year, ecosystem_tags, compartments, disease_group
-    Missing optional tables simply mean missing columns -- nothing raises.
-    """
-    nc = pd.read_csv(nuccore_path, low_memory=False)
+    """Join nuccore -> taxonomy + biosample and derive the cleaned fields."""
+    nc = pd.read_csv(nuccore_path, low_memory=False, encoding="utf-8")
     nc["NUCCORE_ACC"] = nc["NUCCORE_ACC"].astype(str)
     keep = [c for c in ["NUCCORE_ACC", "NUCCORE_UID", "TAXONOMY_UID",
                         "BIOSAMPLE_UID", "NUCCORE_CreateDate", "NUCCORE_Length",
@@ -251,7 +183,7 @@ def load_metadata(nuccore_path: Path,
         print(f"  nuccore.csv          : {len(m):>7,} records", file=sys.stderr)
 
     if taxonomy_path and Path(taxonomy_path).exists():
-        tx = pd.read_csv(taxonomy_path, low_memory=False)
+        tx = pd.read_csv(taxonomy_path, low_memory=False, encoding="utf-8")
         tcols = {c: c.replace("TAXONOMY_", "host_")
                  for c in ["TAXONOMY_genus", "TAXONOMY_species",
                            "TAXONOMY_family", "TAXONOMY_order",
@@ -266,7 +198,7 @@ def load_metadata(nuccore_path: Path,
     if biosample_path and Path(biosample_path).exists():
         bcols = ["BIOSAMPLE_UID", "BIOSAMPLE_ACC", "ECOSYSTEM_tags",
                  "DISEASE_group", "LOCATION_name"]
-        bs = pd.read_csv(biosample_path, low_memory=False)
+        bs = pd.read_csv(biosample_path, low_memory=False, encoding="utf-8")
         bs = bs[[c for c in bcols if c in bs.columns]]
         bs = bs.drop_duplicates("BIOSAMPLE_UID")
         m = m.merge(bs, on="BIOSAMPLE_UID", how="left")
@@ -286,3 +218,4 @@ def load_metadata(nuccore_path: Path,
 
     m = m.drop_duplicates("NUCCORE_ACC").set_index("NUCCORE_ACC")
     return m
+
