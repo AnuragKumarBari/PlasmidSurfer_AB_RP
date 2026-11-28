@@ -83,18 +83,29 @@ for (const f of topo.feature(c50, c50.objects.countries).features) {
   centres[name] = P(c).map(v => Math.round(v * 10) / 10);
 }
 
-// PLSDB spellings -> Natural Earth names
+// PLSDB / pipeline metadata.py spellings -> Natural Earth names
 const ALIASES = {
   "USA": "United States of America", "United States": "United States of America",
   "Czech Republic": "Czechia", "Viet Nam": "Vietnam", "Republic of Korea": "South Korea",
   "Korea": "South Korea", "Russian Federation": "Russia", "UK": "United Kingdom",
   "Democratic Republic of the Congo": "Dem. Rep. Congo", "DR Congo": "Dem. Rep. Congo",
+  "DRC": "Dem. Rep. Congo",
   "Dominican Republic": "Dominican Rep.",
   "Ivory Coast": "Côte d'Ivoire", "Cote d'Ivoire": "Côte d'Ivoire",
   "Bosnia and Herzegovina": "Bosnia and Herz.", "North Macedonia": "Macedonia",
-  "Eswatini": "eSwatini", "Hong Kong": "China", "Iran, Islamic Republic of": "Iran",
+  "Eswatini": "eSwatini", "Swaziland": "eSwatini",
+  "Hong Kong": "China", "Macau": "Macao",
+  "Iran, Islamic Republic of": "Iran",
   "Turkiye": "Turkey", "Türkiye": "Turkey", "Lao PDR": "Laos",
-  "State of Palestine": "Palestine"
+  "State of Palestine": "Palestine",
+  "Equatorial Guinea": "Eq. Guinea",
+  "Central African Republic": "Central African Rep.",
+  "South Sudan": "S. Sudan",
+  "Cape Verde": "Cabo Verde",
+  "East Timor": "Timor-Leste",
+  "The Gambia": "Gambia",
+  "Burma": "Myanmar",
+  "UAE": "United Arab Emirates"
 };
 for (const [k, v] of Object.entries(ALIASES)) if (centres[v]) centres[k] = centres[v];
 
