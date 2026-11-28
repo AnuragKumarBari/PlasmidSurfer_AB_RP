@@ -54,14 +54,28 @@ function runStaticChecks() {
     "search", "blastBtn", "filterToggle", "filterBadge", "resetView",
     "colorBy", "geneWrap", "gene", "dcj", "labels", "crossEdges",
     "filterBar", "fltVerdict", "fltGene", "fltReplicon", "fltCountry",
-    "fltCommunity", "fltMobility", "fltYearMin", "fltYearMax", "fltWave",
-    "fltNoHub", "fltCount", "fltZoom", "fltMap", "fltClear",
-    "blastModal", "blastSeq", "blastFile", "blastExampleGroup",
-    "blastExamplePreset", "blastExample", "blastMethod", "mashWinnerWrap",
-    "mashWinner", "mashIndivWrap", "mashIndiv", "blastMax", "blastMinId",
-    "blastMinCov", "blastNoHub", "blastInDbOnly", "blastRun", "blastResults",
-    "mapModal", "worldSvg", "mapZoomIn", "mapZoomOut", "mapZoomReset", "mapList",
-    "timeModal", "timeSvg", "timeLegend", "timeTable"
+    "fltCompartment", "fltCommunity", "fltMobility", "fltYearMin", "fltYearMax",
+    "fltLenMin", "fltLenMax", "fltWave", "fltCrossGenera", "fltNoHub",
+    "fltCount", "fltZoom", "fltMap", "fltExportTsv", "fltExportCsv", "fltClear",
+    "watchlistBar", "canvasTools", "canvasDisplayPopover", "graphZoomIn",
+    "graphZoomOut", "dcjPopoverBtn", "dcjChipVal", "exportGraphPng",
+    "exportGraphSvg", "asideResizer", "asideToggle", "themeToggle",
+    "cbPaletteBtn", "commExplorerBtn", "viewNetworkBtn", "viewScatterBtn",
+    "scatterWrap", "scatterToolbar", "scatterX", "scatterY", "scatterJitter",
+    "scatterCanvas", "hoverCard",
+    "blastModal", "blastDropzone", "blastSeq", "blastQcBar", "blastHistoryBar",
+    "blastFile", "blastExampleGroup", "blastExamplePreset", "blastExample",
+    "blastMethod", "mashWinnerWrap", "mashWinner", "mashIndivWrap", "mashIndiv",
+    "blastMax", "blastMinId", "blastMinCov", "blastNoHub", "blastInDbOnly",
+    "blastRun", "blastResults",
+    "mapModal", "worldSvg", "mapZoomIn", "mapZoomOut", "mapZoomReset",
+    "mapExportSvg", "mapExportPng", "mapList",
+    "timeModal", "timeSvg", "timeLegend", "timeTable", "timeExportSvg", "timeExportPng",
+    "compareModal", "compareClose", "compareSwap", "compareExportTsv", "compareBody",
+    "commModal", "commClose", "commSearchInput", "commMinMembers", "commOnlyWave",
+    "commOnlyCross", "commExportTsv", "commCountLabel", "commTableWrap",
+    "methodsModal", "methodsClose", "methodsStartTour", "tourBtn", "methodsBtn",
+    "tourCard", "tourStepBadge", "tourTitle", "tourBody", "tourPrev", "tourNext", "tourClose"
   ];
   for (const id of requiredIds) {
     assert.ok(
@@ -69,6 +83,7 @@ function runStaticChecks() {
       `Expected element id="${id}" in wesbite/index.html`
     );
   }
+  assert.ok(!html.includes("var(--ink)"), "CSS should not reference undefined var(--ink)");
 
   // 2. Compile inline <script> block to verify zero JS syntax errors
   const inlineMatch = html.match(/<script>\s*(\(function\s*\(\)\s*\{[\s\S]*?\}\)\(\);)\s*<\/script>/);
@@ -316,6 +331,108 @@ async function runBrowserSmokeTests(playwright) {
     assert.ok(mapAndTimelineCheck.spainNodes > 0, "Filtered Spain plasmids should be non-empty");
     assert.equal(mapAndTimelineCheck.timelineOpen, true, "Timeline modal should open");
     assert.ok(mapAndTimelineCheck.timelineBars > 0, "Timeline SVG should draw species segments");
+
+    // 5. Verify Theme/CB-safe palettes, Dashboard, Hover Card, Watchlists, Compare, Community Explorer, Scatterplot, QC, Methods & Tour
+    const uxCheck = await page.evaluate(() => {
+      const ex = window.explorer;
+      document.getElementById("timeModal").hidden = true;
+      ex.clearFilters();
+      ex.select(null);
+
+      // Dashboard + Legend size key + Hover card
+      const hasDashBar = !!document.querySelector("#summary .dash-bar");
+      const hasSizeKey = !!document.querySelector("#legend .size-key");
+      const hoverHtml = ex.renderHoverCardHtml("CP139232.1");
+
+      // Theme + CB-safe toggle
+      ex.setTheme("dark", false);
+      const darkAttr = document.documentElement.dataset.theme;
+      document.getElementById("colorBy").value = "verdict";
+      ex.setCbSafeMode(true, false);
+      const sampleHigh = ex.graph.findNode((n, a) => a.verdict === "High concern");
+      const cbHighColor = ex.graph.getNodeAttribute(sampleHigh, "color");
+      ex.setCbSafeMode(false, false);
+      const stdHighColor = ex.graph.getNodeAttribute(sampleHigh, "color");
+      ex.setTheme("light", false);
+
+      // Watchlists + new facets + filtered subset TSV
+      ex.applyWatchlistPreset("carb_conj");
+      const carbConjCount = ex.getFilteredNodes().size;
+      ex.applyWatchlistPreset("wave");
+      const waveCount = ex.getFilteredNodes().size;
+      const subsetTsv = ex.buildNodesTsv([...ex.getFilteredNodes()].slice(0, 3));
+      ex.clearFilters();
+      document.getElementById("fltCompartment").value = "human_clinical";
+      document.getElementById("fltLenMin").value = "50";
+      ex.applyFilters(false);
+      const compLenCount = ex.getFilteredNodes().size;
+      ex.clearFilters();
+
+      // Compare + shortest path
+      const pathRes = ex.shortestGraphPath("CP139232.1", "CP139226.1");
+      ex.openCompare("CP139232.1", "CP139226.1");
+      const compareOpen = !document.getElementById("compareModal").hidden;
+      const compareText = document.getElementById("compareBody").textContent;
+      document.getElementById("compareClose").click();
+
+      // Community explorer
+      ex.openCommunityExplorer();
+      const commOpen = !document.getElementById("commModal").hidden;
+      const commRows = document.querySelectorAll("#commTableWrap tbody tr").length;
+      document.getElementById("commClose").click();
+
+      // 2D Risk Scatterplot
+      ex.setViewMode("scatter");
+      const scatterVisible = !document.getElementById("scatterWrap").hidden;
+      ex.setViewMode("network");
+
+      // FASTA QC + Methods + Tour
+      const qc = ex.analyzeFastaQc(">g\n" + "ACGT".repeat(200), "mash_dist");
+      ex.openMethods();
+      const methodsOpen = !document.getElementById("methodsModal").hidden;
+      document.getElementById("methodsClose").click();
+      ex.startTour();
+      const tourOpen = !document.getElementById("tourCard").hidden;
+      ex.stopTour();
+
+      return {
+        hasDashBar, hasSizeKey, hoverHtml, darkAttr, cbHighColor, stdHighColor,
+        carbConjCount, waveCount, subsetTsv, compLenCount,
+        pathReachable: pathRes.reachable, compareOpen, compareText,
+        commOpen, commRows, scatterVisible,
+        qcBp: qc.totalBp, qcSuggested: qc.suggestedMethod,
+        methodsOpen, tourOpen
+      };
+    });
+
+    assert.equal(uxCheck.hasDashBar, true, "Empty state should show Dataset Overview Dashboard bar");
+    assert.equal(uxCheck.hasSizeKey, true, "Legend should show node-size key");
+    assert.ok(uxCheck.hoverHtml.includes("CP139232.1") && uxCheck.hoverHtml.includes("High concern"), "Hover card should format plasmid summary");
+    assert.equal(uxCheck.darkAttr, "dark", "Dark theme toggle should set data-theme='dark'");
+    assert.equal(uxCheck.cbHighColor, "#d55e00", "CB-safe mode should use Okabe-Ito #d55e00 for High concern");
+    assert.equal(uxCheck.stdHighColor, "#d6332f", "Disabling CB-safe mode should restore #d6332f");
+    assert.ok(uxCheck.carbConjCount > 0, "Carbapenemase + Conjugative preset should match plasmids");
+    assert.ok(uxCheck.waveCount > 0, "Potential Wave Watchlist should match plasmids");
+    assert.ok(uxCheck.subsetTsv.split("\n")[0].includes("Compartment"), "Subset TSV should include Compartment column");
+    assert.ok(uxCheck.compLenCount > 0, "Compartment + Length kb filters should match plasmids");
+    assert.equal(uxCheck.pathReachable, true, "shortestGraphPath should connect CP139232.1 and CP139226.1");
+    assert.equal(uxCheck.compareOpen, true, "Compare modal should open");
+    assert.ok(uxCheck.compareText.includes("Shared AMR"), "Compare modal should show AMR diff");
+    assert.equal(uxCheck.commOpen, true, "Community Explorer modal should open");
+    assert.ok(uxCheck.commRows > 50, "Community Explorer should list PLING communities");
+    assert.equal(uxCheck.scatterVisible, true, "2D Risk Scatterplot should toggle visible");
+    assert.equal(uxCheck.qcBp, 800, "analyzeFastaQc should measure 800 bp");
+    assert.equal(uxCheck.qcSuggested, "blastn", "analyzeFastaQc should suggest blastn for 800 bp query");
+    assert.equal(uxCheck.methodsOpen, true, "Methods modal should open");
+    assert.equal(uxCheck.tourOpen, true, "Guided tour card should open");
+
+    // Keyboard shortcut test ('?' -> Methods modal, 'Escape' -> close)
+    await page.keyboard.press("?");
+    const shortcutOpened = await page.evaluate(() => !document.getElementById("methodsModal").hidden);
+    assert.equal(shortcutOpened, true, "'?' shortcut should open Methods modal");
+    await page.keyboard.press("Escape");
+    const shortcutClosed = await page.evaluate(() => document.getElementById("methodsModal").hidden);
+    assert.equal(shortcutClosed, true, "'Escape' should close Methods modal");
 
     console.log("  ✓ Headless Chromium E2E smoke tests passed.");
   } finally {
