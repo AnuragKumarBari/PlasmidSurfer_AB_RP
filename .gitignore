@@ -1,0 +1,21 @@
+# Large local, intermediate, and reproducible analysis files
+/pipeline/data/
+/exports/
+/databases/
+/production/
+/benchmark/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.fasta
+*.fastq
+*.fastq.gz
+*.tar.gz
+*.zip
+*distances.tsv
+__pycache__/
+*.py[cod]
+.venv/
+# The generated public summary is reviewed before explicitly staging.
+# Intentionally not ignored: wesbite/full_plsdb_catalog.json
