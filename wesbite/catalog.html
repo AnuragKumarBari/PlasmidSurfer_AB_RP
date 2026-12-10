@@ -1,0 +1,177 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PlasmidSurfer | Full PLSDB Catalog</title>
+  <style>
+    :root{font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:#e8f4f3;background:#0e1920}
+    *{box-sizing:border-box}body{margin:0}a{color:#8ad9cf}button,input,select{font:inherit}
+    .shell{max-width:1320px;margin:0 auto;padding:24px}
+    .mast{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-bottom:18px;border-bottom:1px solid #2b4651}
+    .eyebrow{font-size:.77rem;letter-spacing:.14em;text-transform:uppercase;color:#66bdb2;font-weight:700}
+    h1{font-size:clamp(1.7rem,3vw,2.4rem);line-height:1.16;margin:.3em 0}
+    .intro{color:#a7bac3;max-width:840px;margin-top:8px;line-height:1.6}
+    .pill{display:inline-block;background:#193941;border:1px solid #315e67;border-radius:20px;padding:8px 13px;color:#a9eee3;font-size:.88rem;text-decoration:none}
+    .card{background:#152630;border:1px solid #29434e;border-radius:15px;padding:20px;margin-top:22px}
+    .filters{display:grid;grid-template-columns:2fr 1.4fr 1fr 1fr;gap:14px}
+    label{display:block;color:#a9c1c6;font-size:.86rem;font-weight:650}
+    input,select{width:100%;margin-top:7px;padding:10px 12px;border:1px solid #46616b;border-radius:8px;color:#f1faf9;background:#0e2029;min-height:44px}
+    input:focus,select:focus,button:focus-visible,a:focus-visible{outline:2px solid #78d6c6;outline-offset:3px}
+    .subline{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;margin:15px 0;color:#a6bfc7}
+    .tablewrap{overflow-x:auto;border:1px solid #29434e;border-radius:12px}
+    table{width:100%;border-collapse:collapse;min-width:880px;text-align:left}th,td{padding:11px 12px;border-bottom:1px solid #28414b;white-space:nowrap}
+    th{font-size:.76rem;letter-spacing:.05em;text-transform:uppercase;background:#1a303a;color:#a8c9cb}
+    td{font-size:.91rem}tr:last-child td{border-bottom:0}tbody tr{cursor:pointer}tbody tr:hover{background:#22414b}
+    .accession{color:#89ddd1;font-weight:700}.tag{border-radius:8px;padding:4px 8px;display:inline-block;background:#25434c}
+    .muted{color:#a6bfc7}.warning{color:#ffc792}.foot{line-height:1.6;font-size:.85rem;color:#adc3c9}
+    .pager{display:flex;gap:8px;justify-content:flex-end;align-items:center;margin-top:15px}
+    button{cursor:pointer;border:1px solid #40717c;background:#21414c;color:#e8ffff;padding:9px 15px;border-radius:8px}
+    button:disabled{opacity:.35;cursor:not-allowed}
+    #details[hidden]{display:none}#details dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px 20px}
+    #details dt{font-size:.75rem;text-transform:uppercase;letter-spacing:.07em;color:#9eb8bf}
+    #details dd{margin:5px 0 0;font-size:1.04rem;overflow-wrap:anywhere}
+    #status[role=alert]{color:#ffcb98}
+    @media(max-width:850px){.filters{grid-template-columns:1fr 1fr}#details dl{grid-template-columns:1fr 1fr}}
+    @media(max-width:540px){.shell{padding:14px}.card{padding:14px}.filters{grid-template-columns:1fr}#details dl{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<main class="shell">
+  <header class="mast">
+    <div><div class="eyebrow">PlasmidSurfer · Experimental extension</div><h1>Full PLSDB plasmid catalog</h1></div>
+    <a class="pill" href="index.html">← Return to original PLING graph</a>
+  </header>
+  <p class="intro">Search plasmid accessions, bacterial species, mobility predictions, and annotation record counts. This catalog is separate from the existing PLING visualisation and does not change its risk scores.</p>
+  <section class="card" aria-label="Catalog search filters">
+    <div class="filters">
+      <label>Accession or species
+        <input id="query" type="search" placeholder="e.g. NZ_CP or Klebsiella" autocomplete="off">
+      </label>
+      <label>Species contains
+        <input id="species" type="search" placeholder="e.g. Escherichia coli" autocomplete="off">
+      </label>
+      <label>Mobility
+        <select id="mobility"><option value="">All mobility predictions</option></select>
+      </label>
+      <label>PLING relationships
+        <select id="pling"><option value="">All</option><option value="1">Has reported distance</option><option value="0">No reported distance</option></select>
+      </label>
+    </div>
+    <div class="subline"><span id="status" role="status" aria-live="polite">Loading plasmid catalog…</span>
+      <label><input id="amr-only" type="checkbox" style="width:auto;min-height:auto;margin:0 6px 0 0;vertical-align:middle">AMRFinder records ≥ 1</label>
+      <label><input id="integron-only" type="checkbox" style="width:auto;min-height:auto;margin:0 6px 0 0;vertical-align:middle">IntegronFinder elements ≥ 1</label>
+      <label><input id="ta-only" type="checkbox" style="width:auto;min-height:auto;margin:0 6px 0 0;vertical-align:middle">TA candidates ≥ 1</label>
+    </div>
+    <div class="tablewrap"><table><thead><tr>
+      <th>Accession</th><th>Species</th><th>Length (bp)</th><th>Mobility</th><th>AMRFinder</th><th>IntegronFinder</th><th>ISEScan</th><th>TA loci</th><th>PLING</th>
+    </tr></thead><tbody id="results"></tbody></table></div>
+    <div class="pager"><button id="prev" disabled>Previous</button><span id="page-state" class="muted"></span><button id="next" disabled>Next</button></div>
+  </section>
+  <section class="card" id="details" aria-label="Selected plasmid summary" hidden>
+    <div class="eyebrow">Selected plasmid</div><h2 id="detail-title"></h2><dl id="detail-list"></dl>
+    <p class="foot">Values shown are summaries of computational annotations, not experimental confirmation. In particular, AMRFinderPlus values count annotation records, IntegronFinder values count elements, and Type II TA values count predicted candidate loci. ISEScan unresolved results must not be interpreted as absence.</p>
+  </section>
+  <p class="foot">Source: PLSDB 2024_05_31_v2, independent annotation workflows and PLING distance-presence summary. The full 131-field metadata table and individual genomic features are stored separately and are not exposed by this initial static catalog. Exact sample locations are intentionally omitted. A missing PLING distance does not demonstrate that a plasmid was never analysed by PLING.</p>
+</main>
+<script>
+'use strict';
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const filterIds = ['query','species','mobility','pling','amr-only','integron-only','ta-only'];
+  const pageSize = 50;
+  let records = [], filtered = [], page = 0, loaded = false;
+  const format = (n) => n.toLocaleString('en-US');
+  const labels = ['Accession','Species','Length (bp)','Predicted mobility','AMRFinder records',
+                  'IntegronFinder elements','ISEScan features','Predicted Type II TA loci',
+                  'Has PLING distance','ISEScan analysis status'];
+  function matches(record) {
+    const q = $('query').value.trim().toLowerCase();
+    const sp = $('species').value.trim().toLowerCase();
+    const mob = $('mobility').value;
+    const pling = $('pling').value;
+    return (!q || record[0].toLowerCase().includes(q) || record[1].toLowerCase().includes(q))
+      && (!sp || record[1].toLowerCase().includes(sp))
+      && (!mob || record[3] === mob)
+      && (!pling || String(record[8]) === pling)
+      && (!$('amr-only').checked || record[4] > 0)
+      && (!$('integron-only').checked || record[5] > 0)
+      && (!$('ta-only').checked || record[7] > 0);
+  }
+  function textCell(tr, value, className) {
+    const td = document.createElement('td');
+    td.textContent = String(value);
+    if (className) td.className = className;
+    tr.appendChild(td);
+  }
+  function showDetails(row) {
+    $('detail-title').textContent = row[0];
+    $('detail-list').replaceChildren();
+    row.forEach((value,i) => {
+      const dt=document.createElement('dt'), dd=document.createElement('dd');
+      dt.textContent=labels[i];
+      dd.textContent=(i===8 ? (value ? 'Yes' : 'No')
+        : i===6 && value===null ? 'Unavailable (ISEScan unresolved)'
+        : value===null ? 'Not available' : String(value));
+      $('detail-list').append(dt,dd);
+    });
+    $('details').hidden = false;
+    $('details').scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
+  function render() {
+    const start=page*pageSize;
+    $('results').replaceChildren();
+    for (const row of filtered.slice(start,start+pageSize)) {
+      const tr=document.createElement('tr');
+      tr.tabIndex=0;
+      textCell(tr,row[0],'accession');textCell(tr,row[1]);textCell(tr,format(row[2]));
+      textCell(tr,row[3]||'Not reported');textCell(tr,row[4]);textCell(tr,row[5]);
+      textCell(tr,row[9].toUpperCase()==='OK'?row[6]:(row[9]||'Status unknown'),'');
+      textCell(tr,row[7]);textCell(tr,row[8]?'Yes':'No');
+      tr.addEventListener('click',()=>showDetails(row));
+      tr.addEventListener('keydown',(event)=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();showDetails(row);}});
+      $('results').appendChild(tr);
+    }
+    $('prev').disabled=page===0;
+    $('next').disabled=(page+1)*pageSize>=filtered.length;
+    $('page-state').textContent=filtered.length ? `Page ${page+1} of ${Math.ceil(filtered.length/pageSize)}` : 'No matching plasmids';
+    $('status').textContent=`${format(filtered.length)} matching plasmids · ${format(records.length)} total`;
+  }
+  function applyFilters() {
+    if (!loaded) return;
+    filtered=records.filter(matches);
+    page=0;
+    $('details').hidden=true;
+    render();
+  }
+  let debounce;
+  for(const id of filterIds){
+    $(id).addEventListener('input',()=>{clearTimeout(debounce);debounce=setTimeout(applyFilters,120);});
+    $(id).addEventListener('change',()=>{clearTimeout(debounce);applyFilters();});
+  }
+  $('prev').addEventListener('click',()=>{if(page>0){page--;render();}});
+  $('next').addEventListener('click',()=>{if((page+1)*pageSize<filtered.length){page++;render();}});
+  async function load() {
+    try {
+      const response=await fetch('./full_plsdb_catalog.json');
+      if(!response.ok) throw new Error(`HTTP ${response.status}`);
+      const data=await response.json();
+      const schema=['accession','species','length_bp','mobility','amrfinder_records',
+                    'integron_elements','isescan_features','ta_candidate_loci','has_pling_edge','isescan_status'];
+      if(data.schema_version!==1 || JSON.stringify(data.columns)!==JSON.stringify(schema)
+         || !Array.isArray(data.rows) || data.rows.length!==data.count)
+        throw new Error('Unrecognised catalog format');
+      records=data.rows;
+      const mobility=[...new Set(records.map(r=>r[3]).filter(Boolean))].sort();
+      for(const value of mobility){const option=document.createElement('option');option.value=value;option.textContent=value;$('mobility').appendChild(option);}
+      filtered=records;loaded=true;render();
+    } catch (error) {
+      $('status').setAttribute('role','alert');
+      $('status').textContent=`Catalog unavailable (${error.message}). Generate wesbite/full_plsdb_catalog.json using pipeline/scripts/export_full_plsdb_catalog.py and serve the wesbite directory over HTTP.`;
+    }
+  }
+  load();
+})();
+</script>
+</body>
+</html>
