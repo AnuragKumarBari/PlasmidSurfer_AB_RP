@@ -35,6 +35,7 @@
     @media(max-width:850px){.filters{grid-template-columns:1fr 1fr}#details dl{grid-template-columns:1fr 1fr}}
     @media(max-width:540px){.shell{padding:14px}.card{padding:14px}.filters{grid-template-columns:1fr}#details dl{grid-template-columns:1fr}}
   </style>
+  <link rel="stylesheet" href="annotation_explorer.css">
 </head>
 <body>
 <main class="shell">
@@ -72,7 +73,7 @@
     <div class="eyebrow">Selected plasmid</div><h2 id="detail-title"></h2><dl id="detail-list"></dl>
     <p class="foot">Values shown are summaries of computational annotations, not experimental confirmation. In particular, AMRFinderPlus values count annotation records, IntegronFinder values count elements, and Type II TA values count predicted candidate loci. ISEScan unresolved results must not be interpreted as absence.</p>
   </section>
-  <p class="foot">Source: PLSDB 2024_05_31_v2, independent annotation workflows and PLING distance-presence summary. The full 131-field metadata table and individual genomic features are stored separately and are not exposed by this initial static catalog. Exact sample locations are intentionally omitted. A missing PLING distance does not demonstrate that a plasmid was never analysed by PLING.</p>
+  <p class="foot">Source: PLSDB 2024_05_31_v2, independent annotation workflows and PLING distance-presence summary. The full 131-field metadata table is not exposed here. Detailed annotations load on demand when the separate annotation dataset is available. Exact sample locations are intentionally omitted. A missing PLING distance does not demonstrate that a plasmid was never analysed by PLING.</p>
 </main>
 <script>
 'use strict';
@@ -113,10 +114,13 @@
       dd.textContent=(i===8 ? (value ? 'Yes' : 'No')
         : i===6 && value===null ? 'Unavailable (ISEScan unresolved)'
         : value===null ? 'Not available' : String(value));
-      $('detail-list').append(dt,dd);
+      const field = document.createElement('div');
+      field.append(dt, dd);
+      $('detail-list').append(field);
     });
     $('details').hidden = false;
     $('details').scrollIntoView({behavior:'smooth',block:'nearest'});
+    window.PlasmidAnnotationExplorer.load(row[0]);
   }
   function render() {
     const start=page*pageSize;
@@ -173,5 +177,6 @@
   load();
 })();
 </script>
+<script src="annotation_explorer.js" defer></script>
 </body>
 </html>
