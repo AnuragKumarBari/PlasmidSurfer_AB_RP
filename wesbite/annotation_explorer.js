@@ -42,6 +42,35 @@
     if (!response.ok) throw new Error(`${url}: HTTP ${response.status}`);
     return response.json();
   }
+  async function fetchGzipJSON(url) {
+    const response = await fetch(url);
+    if (!response.ok) {
+      throw new Error(`${url}: HTTP ${response.status}`);
+    }
+
+    const buffer = await response.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+
+    let text;
+
+    if (bytes[0] === 0x1f && bytes[1] === 0x8b) {
+      if (typeof DecompressionStream !== 'function') {
+        throw new Error('This browser does not support gzip decompression.');
+      }
+
+      const stream = new Blob([buffer])
+        .stream()
+        .pipeThrough(new DecompressionStream('gzip'));
+
+      text = await new Response(stream).text();
+    } else {
+      // Some servers transparently decompress gzip HTTP responses.
+      text = new TextDecoder().decode(bytes);
+    }
+
+    return JSON.parse(text);
+  }
+
   function getManifest() {
     if (!manifestPromise) {
       manifestPromise = fetchJSON('./annotations/v1/manifest.json').then(data => {
@@ -61,9 +90,11 @@
     const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
     return digest[0].toString(16).padStart(2, '0');
   }
-  async function getShard(prefix) {
+  async function getShard(prefix, manifest) {
     if (cache.has(prefix)) return cache.get(prefix);
-    const data = await fetchJSON(`./annotations/v1/${prefix}.json`);
+    const data = manifest.shard_encoding === 'gzip'
+      ? await fetchGzipJSON(`./annotations/v1/${prefix}.json.gz`)
+      : await fetchJSON(`./annotations/v1/${prefix}.json`);
     if (data.schema_version !== 1 || data.shard !== prefix || !data.plasmids) {
       throw new Error(`Invalid annotation shard ${prefix}`);
     }
@@ -173,7 +204,7 @@
     setMessage(`Loading detailed annotations for ${accession}…`);
     try {
       const [manifest, prefix] = await Promise.all([getManifest(), hashPrefix(accession)]);
-      const shard = await getShard(prefix);
+      const shard = await getShard(prefix, manifest);
       if (request !== selection) return;
       const entry = shard.plasmids[accession];
       if (!entry || !entry.status || !entry.counts) throw new Error(`Accession ${accession} not found in annotation shard`);
