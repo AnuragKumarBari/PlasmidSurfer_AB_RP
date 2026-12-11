@@ -19,3 +19,5 @@ __pycache__/
 .venv/
 # The generated public summary is reviewed before explicitly staging.
 # Intentionally not ignored: wesbite/full_plsdb_catalog.json
+# Locally generated annotation shards; publish separately after review.
+/wesbite/annotations/v1/
