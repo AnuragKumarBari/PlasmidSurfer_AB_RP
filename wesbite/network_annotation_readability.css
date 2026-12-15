@@ -1,0 +1,208 @@
+/*
+ * PlasmidSurfer full-network annotation readability.
+ * Scoped to the network viewer; does not change catalog styling.
+ */
+
+#network-annotations {
+  color: #17243b;
+  min-width: 0;
+  margin-top: 20px;
+}
+
+#network-annotations #annotation-explorer {
+  color: #17243b;
+  background: transparent;
+  min-width: 0;
+}
+
+#network-annotations h3 {
+  color: #153b65;
+  font-size: 16px;
+  line-height: 1.4;
+  margin-bottom: 12px;
+}
+
+#network-annotations .annot-layer {
+  background: #ffffff;
+  border: 1px solid #d5e0ec;
+  border-radius: 9px;
+  margin: 11px 0;
+  overflow: hidden;
+  color: #17243b;
+}
+
+#network-annotations .annot-layer > summary {
+  display: list-item;
+  background: #173b63;
+  color: #ffffff;
+  padding: 12px 14px;
+  font-size: 13px;
+  font-weight: 650;
+  line-height: 1.5;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+#network-annotations .annot-layer > summary:hover {
+  background: #245786;
+}
+
+#network-annotations .annot-layer > summary:focus-visible {
+  outline: 3px solid #60a5fa;
+  outline-offset: -3px;
+}
+
+#network-annotations .annot-content {
+  background: #ffffff;
+  color: #17243b;
+  padding: 12px;
+}
+
+#network-annotations .annot-table-wrap {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: auto;
+  background: #ffffff;
+  border: 1px solid #d9e3ef;
+  border-radius: 6px;
+  scrollbar-color: #9fb3ca #edf2f8;
+}
+
+#network-annotations table.annot-table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  border-spacing: 0;
+  background: #ffffff;
+  color: #17243b;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+#network-annotations table.annot-table th {
+  background: #e7f0fb;
+  color: #153b65;
+  font-weight: 700;
+  padding: 10px 12px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 2px solid #bbcee3;
+}
+
+#network-annotations table.annot-table td {
+  background: #ffffff;
+  color: #17243b;
+  padding: 9px 12px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid #e0e8f1;
+}
+
+#network-annotations table.annot-table tbody tr:nth-child(even) td {
+  background: #f3f7fc;
+}
+
+#network-annotations table.annot-table tbody tr:hover td {
+  background: #e5f1ff;
+}
+
+#network-annotations .annot-note,
+#network-annotations .annot-muted {
+  color: #53647a;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+#network-annotations .annot-caution,
+#network-annotations .annot-error {
+  color: #873d18;
+  background: #fff3e7;
+  padding: 9px;
+  border-radius: 6px;
+}
+
+#network-annotations .annot-more {
+  background: #1768bc;
+  color: #ffffff;
+  border: none;
+  border-radius: 6px;
+  padding: 9px 12px;
+  margin-top: 10px;
+  cursor: pointer;
+}
+
+#network-annotations .annot-more:hover {
+  background: #12518f;
+}
+
+#network-annotations .annot-qc,
+#network-annotations .annot-qc dt,
+#network-annotations .annot-qc dd {
+  background: #ffffff;
+  color: #17243b;
+}
+
+#network-annotations .annot-qc-field {
+  border-bottom: 1px solid #e0e8f1;
+  padding: 8px 0;
+}
+
+/* Expanded scientific annotation viewer */
+.detail-title {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+  margin-bottom:15px;
+}
+
+.detail-title h2 {
+  margin:0;
+}
+
+#expand-details {
+  background:#1768bc;
+  color:#fff;
+  border:0;
+  border-radius:7px;
+  padding:9px 12px;
+  cursor:pointer;
+}
+
+.details-panel.details-expanded {
+  position:fixed;
+  top:3vh;
+  right:2vw;
+  width:min(1100px,96vw);
+  height:94vh;
+  max-height:94vh;
+  overflow-y:auto;
+  z-index:1001;
+  background:#fff;
+  box-shadow:0 12px 50px #102a4755;
+  border:2px solid #1768bc;
+}
+
+body.detail-panel-open {
+  overflow:hidden;
+}
+
+body.detail-panel-open::before {
+  content:"";
+  position:fixed;
+  inset:0;
+  background:rgba(15,35,60,.35);
+  z-index:1000;
+}
+
+.details-panel.details-expanded #network-annotations {
+  width:100%;
+}
+
+.details-panel.details-expanded .annot-table-wrap {
+  max-width:100%;
+  overflow-x:auto;
+}

@@ -3,7 +3,7 @@
  */
 'use strict';
 (() => {
-  const host = document.getElementById('details');
+  const host = document.getElementById('network-annotations') || document.getElementById('details');
   if (!host) return;
 
   const root = document.createElement('div');
@@ -214,5 +214,11 @@
       setMessage(`Detailed annotations unavailable: ${error.message}. Confirm wesbite/annotations/v1 is present and the site is served from localhost or HTTPS.`, true);
     }
   }
-  window.PlasmidAnnotationExplorer = {load};
+  function clear() {
+    ++selection;
+    root.replaceChildren();
+    root.hidden = true;
+  }
+
+  window.PlasmidAnnotationExplorer = {load, clear};
 })();

@@ -7,7 +7,7 @@
   const escapeHTML = value => String(value ?? '').replace(/[&<>"']/g,
     ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const status = text => { $('status').textContent = text; };
-  const state = {nodes:[], edges:[], summary:null, lookup:new Map(), components:[],
+  const state = {nodes:[], edges:[], summary:null, attributes:null, lookup:new Map(), components:[],
                  offsets:null, targets:null, distances:null, forest:null,
                  renderer:null, focused:null, view:'overview'};
 
@@ -99,7 +99,138 @@
     status(description);
   }
 
+
+  const palette = [
+    '#2767ac','#d27b32','#249780',
+    '#8658ac','#a18a28','#b94d79',
+    '#708b40','#a55e45','#258cae'
+  ];
+
+  function attr(i) {
+    return state.attributes.rows[i];
+  }
+
+  function category(i) {
+    const mode = $('color-by').value;
+    const a = attr(i);
+
+    if (mode === 'species')
+      return String(state.nodes[i][1] || 'Unknown').replace(/_/g, ' ');
+
+    if (mode === 'mobility')
+      return a[1] || 'Unavailable';
+
+    if (mode === 'replicon') {
+      if (!a[2]) return 'Unavailable / unassigned';
+
+      const types = a[2]
+        .split(/[,;]/)
+        .map(v => v.trim())
+        .filter(Boolean);
+
+      return types.length > 1 ? 'Multiple replicons' : types[0];
+    }
+
+    const column = {
+      amr:6,
+      integron:7,
+      is:8,
+      ta:9
+    }[mode];
+
+    const value = a[column];
+
+    if (value === null) return 'Unavailable';
+    if (value === 0) return '0 records / loci';
+    if (value <= 2) return '1–2 records / loci';
+    if (value <= 5) return '3–5 records / loci';
+
+    return '6+ records / loci';
+  }
+
+  function colorFor(label) {
+    const mode = $('color-by').value;
+
+    if (/^(Unavailable|Unknown)/.test(label))
+      return '#a0a9b5';
+
+    if (['amr','integron','is','ta'].includes(mode)) {
+      if (label.startsWith('0 ')) return '#bdd5df';
+      if (label.startsWith('1–2')) return '#4c91ba';
+      if (label.startsWith('3–5')) return '#de9340';
+      return '#b34b59';
+    }
+
+    if (mode === 'mobility') {
+      const value = label.toLowerCase();
+
+      if (value === 'conjugative') return '#2b78bb';
+      if (value === 'mobilizable') return '#29a08b';
+      if (value === 'non-mobilizable') return '#c88c36';
+    }
+
+    let hash = 2166136261;
+
+    for (const char of label) {
+      hash ^= char.charCodeAt(0);
+      hash = Math.imul(hash, 16777619);
+    }
+
+    return palette[(hash >>> 0) % palette.length];
+  }
+
+  function legend(graph) {
+    const element = $('color-legend');
+    element.replaceChildren();
+
+    if (state.view === 'overview') {
+      element.textContent =
+        'Each overview bubble represents a connected component, not a plasmid. ' +
+        'Blue: ≥1,000 plasmids; teal: 100–999; grey: <100. ' +
+        'Scientific colors apply in plasmid neighborhoods.';
+      return;
+    }
+
+    const counts = new Map();
+
+    graph.forEachNode((id, a) => {
+      counts.set(a.category, (counts.get(a.category) || 0) + 1);
+    });
+
+    const ordered = [...counts].sort(
+      (a, b) => b[1] - a[1] || a[0].localeCompare(b[0])
+    );
+
+    for (const [name, count] of ordered.slice(0, 12)) {
+      const row = document.createElement('div');
+      row.className = 'legend-item';
+
+      const icon = document.createElement('i');
+      icon.style.backgroundColor = colorFor(name);
+
+      const caption = document.createElement('span');
+      caption.textContent = `${name} (${count})`;
+
+      row.append(icon, caption);
+      element.append(row);
+    }
+
+    if (ordered.length > 12) {
+      element.append(document.createTextNode(
+        `+ ${ordered.length - 12} more categories`
+      ));
+    }
+  }
+
+  const numOrMissing = n => n === null ? 'Unavailable' : fmt(n);
+
   function showOverview() {
+    // Prevent annotations from a previous selection
+    // remaining visible in the overview.
+    if (window.PlasmidAnnotationExplorer) {
+      window.PlasmidAnnotationExplorer.clear();
+    }
+
     if (!state.summary) return;
     state.focused = null;
     state.view = 'overview';
@@ -118,6 +249,7 @@
     });
     renderGraph(graph, 'PLING connected-component overview', 'Component view',
       `${fmt(state.components.length)} components shown; ${fmt(state.summary.plasmids_without_reported_relationships)} plasmids without reported links remain searchable. Select a component to open a representative plasmid neighborhood.`);
+    legend(graph);
     const top = state.components[0];
     $('details').innerHTML = `<strong>Full cohort:</strong> ${fmt(state.nodes.length)} plasmids<br>` +
       `<strong>Displayed:</strong> ${fmt(state.components.length)} connected-component bubbles<br>` +
@@ -134,6 +266,17 @@
   }
 
   function showNeighborhood(index) {
+    // Load the selected plasmid's full annotation records.
+    // The annotation explorer handles request cancellation.
+    if (
+      state.nodes[index] &&
+      window.PlasmidAnnotationExplorer
+    ) {
+      window.PlasmidAnnotationExplorer.load(
+        state.nodes[index][0]
+      );
+    }
+
     if (!state.summary || index < 0 || index >= state.nodes.length) return;
     const center = state.nodes[index];
     const {maxDistance, limit} = options();
@@ -148,7 +291,7 @@
     const graph = new graphology.Graph({type:'undirected',multi:false});
     const indices = new Set([index, ...selected.map(n => n.index)]);
     graph.addNode(center[0], {
-      x:0, y:0, size:15, color:'#e36428', label:center[0],
+      x:0, y:0, size:17, color:colorFor(category(index)), category:category(index), label:center[0],
       kind:'plasmid', index, zIndex:3, forceLabel:true
     });
     selected.forEach((neighbor, j) => {
@@ -158,7 +301,7 @@
       graph.addNode(node[0], {
         x:radius*Math.cos(angle), y:radius*Math.sin(angle),
         size:3+Math.min(4,Math.log2(1+Number(node[3]))*0.45),
-        color:node[1] === center[1] ? '#1768bc' : '#149e8e',
+        color:colorFor(category(neighbor.index)),category:category(neighbor.index),
         label:node[0], kind:'plasmid', index:neighbor.index
       });
       graph.addEdge(center[0], node[0], {dist:neighbor.distance, color:'#91b4d7'});
@@ -183,11 +326,22 @@
     state.view = 'neighborhood';
     renderGraph(graph, `PLING neighborhood: ${center[0]}`, 'Plasmid view',
       `${fmt(selected.length)} of ${fmt(candidates.length)} eligible neighbors shown from the reduced visualization graph (distance ≤ ${maxDistance}); ${fmt(graph.size)} displayed links. Click another plasmid to explore it.`);
+    legend(graph);
+    const a = attr(index);
     const hasSourceEdges = Number(center[3]) > 0;
     $('details').innerHTML =
       `<strong>Accession:</strong> ${escapeHTML(center[0])}<br>` +
       `<strong>Species:</strong> ${escapeHTML(String(center[1] || 'Unknown').replace(/_/g,' '))}<br>` +
       `<strong>Length:</strong> ${escapeHTML(center[2] || 'Unknown')} bp<br>` +
+      `<strong>Mobility:</strong> ${escapeHTML(a[1]||'Unavailable')}<br>` +
+      `<strong>Replicons:</strong> ${escapeHTML(a[2]||'Unavailable / unassigned')}<br>` +
+      `<strong>Relaxases:</strong> ${escapeHTML(a[3]||'Unavailable')}<br>` +
+      `<strong>MPF type:</strong> ${escapeHTML(a[4]||'Unavailable')}<br>` +
+      `<strong>oriT types:</strong> ${escapeHTML(a[5]||'Unavailable')}<br>` +
+      `<strong>AMRFinderPlus records:</strong> ${numOrMissing(a[6])}<br>` +
+      `<strong>IntegronFinder elements:</strong> ${numOrMissing(a[7])}<br>` +
+      `<strong>ISEScan features:</strong> ${numOrMissing(a[8])}<br>` +
+      `<strong>Predicted TA loci:</strong> ${numOrMissing(a[9])}<br>` +
       `<strong>PLING relationships in source:</strong> ${fmt(center[3])}<br>` +
       `<strong>Connected component:</strong> ${center[4] === null ? 'No reported relationships' : escapeHTML(center[4])}<br>` +
       `<strong>Neighbors shown:</strong> ${fmt(selected.length)}<br>` +
@@ -233,12 +387,26 @@
         throw new Error('Graphology or Sigma.js failed to load.');
       }
       status('Loading compressed full-network data...');
-      const [nodes,edges,summary] = await Promise.all([
+      const [nodes,edges,summary,attributes] = await Promise.all([
         getJSON('full_network/v1/nodes.json.gz'),
         getJSON('full_network/v1/edges.json.gz'),
-        getJSON('full_network/v1/summary.json')
+        getJSON('full_network/v1/summary.json'),
+        getJSON('full_network/v1/attributes.json.gz')
       ]);
-      state.nodes=nodes; state.edges=edges; state.summary=summary;
+      if (
+        attributes.schema_version !== 1 ||
+        attributes.row_count !== nodes.length ||
+        attributes.columns.length !== 10 ||
+        attributes.rows.length !== nodes.length ||
+        attributes.rows.some((a,i) => a[0] !== nodes[i][0])
+      ) {
+        throw new Error('Scientific attributes do not match network nodes');
+      }
+
+      state.nodes = nodes;
+      state.edges = edges;
+      state.summary = summary;
+      state.attributes = attributes;
       buildIndexes();
       $('stat-plasmids').textContent=fmt(summary.total_plasmids);
       $('stat-links').textContent=fmt(summary.total_pling_relationships);
@@ -262,6 +430,11 @@
     const first = $('results').querySelector('button');
     if (first) { event.preventDefault(); first.click(); }
   });
+  $('color-by').addEventListener('change', () => {
+    if (state.focused !== null) showNeighborhood(state.focused);
+    else showOverview();
+  });
+
   for (const name of ['distance','neighbors']) {
     $(name).addEventListener('change', () => {
       if (state.focused !== null) showNeighborhood(state.focused);

@@ -53,7 +53,7 @@ main {max-width:1800px;margin:auto;padding:20px}
 .card span {font-size:13px;color:var(--muted)}
 .workspace {
   display:grid;
-  grid-template-columns:310px minmax(0,1fr) 285px;
+  grid-template-columns:310px minmax(0,1fr) minmax(350px,420px);
   gap:14px;
   align-items:start;
 }
@@ -144,7 +144,64 @@ footer a {color:var(--accent)}
   .details-panel {grid-column:auto}
   #graph {height:480px}
 }
+
+select {
+  width:100%;
+  padding:11px;
+  border:1px solid #becddd;
+  border-radius:7px;
+  background:white;
+}
+.science-legend {
+  margin-top:11px;
+  border:1px solid var(--border);
+  border-radius:8px;
+  padding:9px;
+  max-height:210px;
+  overflow:auto;
+  font-size:12px;
+}
+.legend-item {
+  display:flex;
+  align-items:center;
+  gap:7px;
+  margin:6px 0;
+}
+.legend-item i {
+  width:12px;
+  height:12px;
+  flex:none;
+  border-radius:50%;
+}
+
+#network-annotations {
+  margin-top:18px;
+  min-width:0;
+}
+
+.details-panel {
+  min-width:0;
+  max-height:85vh;
+  overflow-y:auto;
+}
+
+#network-annotations .annot-table-wrap {
+  max-width:100%;
+  overflow-x:auto;
+}
+
+#network-annotations .annot-layer {
+  margin-top:9px;
+}
+
+#network-annotations h3 {
+  font-size:15px;
+  overflow-wrap:anywhere;
+}
+
 </style>
+  <link rel="stylesheet" href="annotation_explorer.css">
+<link rel="stylesheet" href="network_annotation_readability.css">
 </head>
 <body>
 
@@ -195,6 +252,18 @@ footer a {color:var(--accent)}
 
     <div id="results" aria-live="polite"></div>
 
+
+    <label for="color-by">Color plasmids by</label>
+    <select id="color-by">
+      <option value="species">Host species</option>
+      <option value="replicon">Replicon assignment</option>
+      <option value="mobility">Predicted mobility</option>
+      <option value="amr">AMRFinderPlus records</option>
+      <option value="integron">IntegronFinder elements</option>
+      <option value="is">ISEScan features</option>
+      <option value="ta">Type II TA candidate loci</option>
+    </select>
+    <div id="color-legend" class="science-legend" aria-live="polite"></div>
     <label for="distance">Maximum displayed PLING distance</label>
     <input id="distance" type="number" min="0" max="269" value="269">
 
@@ -223,12 +292,21 @@ footer a {color:var(--accent)}
     <div id="status" role="status">Loading network data...</div>
   </section>
 
-  <aside class="panel details-panel">
-    <h2>Selection details</h2>
+  <aside class="panel details-panel" id="plasmid-details-panel">
+    <div class="detail-title">
+      <h2>Selection details</h2>
+      <button id="expand-details"
+              type="button"
+              aria-expanded="false"
+              aria-controls="plasmid-details-panel">
+        Expand details
+      </button>
+    </div>
     <div id="details">
       Select a connected component or search for a plasmid
       to explore its reported relationships.
     </div>
+    <div id="network-annotations" aria-live="polite"></div>
 
     <p class="note">
       Connected components are derived from supplied PLING
@@ -252,7 +330,9 @@ footer a {color:var(--accent)}
 
 <script src="lib/graphology.umd.min.js"></script>
 <script src="lib/sigma.min.js"></script>
+<script src="annotation_explorer.js"></script>
 <script src="full_network.js"></script>
+<script src="network_detail_expand.js"></script>
 
 </body>
 </html>
