@@ -1,0 +1,14 @@
+{
+  "dataset": "PLSDB_2024_05_31_v2",
+  "total_plasmids": 72556,
+  "total_pling_relationships": 14440468,
+  "plasmids_with_reported_relationships": 59985,
+  "plasmids_without_reported_relationships": 12571,
+  "graph_connected_components_with_edges": 1909,
+  "visualization_edges": 277086,
+  "spanning_forest_edges": 58076,
+  "nearest_neighbors_per_plasmid": 5,
+  "community_method": "Connected components of all supplied PLING edges; not official PLING community assignments.",
+  "visualization_note": "Displayed edges are a subset of reported PLING relationships. The spanning forest is streaming-derived, not minimum-weight.",
+  "missing_relationship_note": "No reported relationship does not establish biological isolation."
+}
