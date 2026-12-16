@@ -445,5 +445,98 @@
     $('search').value=''; $('results').replaceChildren();
     $('distance').value='269'; $('neighbors').value='80'; showOverview();
   });
+
+  // Public navigation interface for external search results.
+  // Search similarity and PLING network relationships remain distinct.
+  let accessionLookup = null;
+
+  function buildAccessionLookup() {
+    if (!Array.isArray(state.nodes) || !state.nodes.length) {
+      return false;
+    }
+
+    if (accessionLookup) return true;
+
+    const exact = new Map();
+    const byBase = new Map();
+
+    state.nodes.forEach((row, index) => {
+      const accession = String(row[0] || "").trim().toUpperCase();
+      if (!accession) return;
+
+      exact.set(accession, index);
+
+      const base = accession.split(".")[0];
+      if (!byBase.has(base)) byBase.set(base, []);
+      byBase.get(base).push(index);
+    });
+
+    accessionLookup = { exact, byBase };
+    return true;
+  }
+
+  function resolveAccession(rawAccession) {
+    const query = String(rawAccession || "").trim().toUpperCase();
+
+    if (!query) {
+      return { status: "empty", query };
+    }
+
+    if (!buildAccessionLookup()) {
+      return { status: "loading", query };
+    }
+
+    if (accessionLookup.exact.has(query)) {
+      const index = accessionLookup.exact.get(query);
+      return {
+        status: "matched",
+        match_type: "exact",
+        query,
+        accession: state.nodes[index][0],
+        index
+      };
+    }
+
+    const base = query.split(".")[0];
+    const candidates = accessionLookup.byBase.get(base) || [];
+
+    if (candidates.length === 0) {
+      return { status: "not_in_network", query };
+    }
+
+    if (candidates.length > 1) {
+      return {
+        status: "ambiguous_version",
+        query,
+        candidates: candidates.map(i => state.nodes[i][0])
+      };
+    }
+
+    const index = candidates[0];
+
+    return {
+      status: "matched",
+      match_type: "base_accession",
+      query,
+      accession: state.nodes[index][0],
+      index
+    };
+  }
+
+  function openAccession(rawAccession) {
+    const result = resolveAccession(rawAccession);
+
+    if (result.status === "matched") {
+      showNeighborhood(result.index);
+    }
+
+    return result;
+  }
+
+  window.PlasmidSurferFullNetwork = Object.freeze({
+    resolveAccession,
+    openAccession
+  });
+
   load();
 })();

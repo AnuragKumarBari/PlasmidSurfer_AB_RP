@@ -1,0 +1,178 @@
+/* Sequence-search modal, scoped to the full-network viewer. */
+
+#fs-open {
+  position:fixed;
+  bottom:20px;
+  right:20px;
+  z-index:900;
+  background:#1768bc;
+  color:#fff;
+  border:0;
+  border-radius:10px;
+  padding:12px 18px;
+  font-weight:700;
+  box-shadow:0 6px 24px #102a4750;
+  cursor:pointer;
+}
+
+#fs-open:hover {background:#0d4f96}
+
+#fs-overlay[hidden] {display:none!important}
+
+#fs-overlay {
+  position:fixed;
+  inset:0;
+  z-index:2000;
+  padding:3vh 2vw;
+  display:grid;
+  place-items:center;
+  background:#102a47a8;
+}
+
+.fs-dialog {
+  box-sizing:border-box;
+  width:min(1100px,96vw);
+  max-height:94vh;
+  overflow:auto;
+  padding:23px;
+  border-radius:15px;
+  background:#fff;
+  color:#17243b;
+  box-shadow:0 20px 70px #081c36a0;
+}
+
+.fs-header {
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:15px;
+}
+
+.fs-header h2 {margin:0;color:#153b65}
+.fs-header p {color:#53647a}
+
+#fs-close {
+  border:0;
+  background:#e9f0f8;
+  color:#173b63;
+  font-size:20px;
+  cursor:pointer;
+  border-radius:8px;
+  padding:7px 12px;
+}
+
+.fs-notice {
+  background:#fff3dc;
+  border-left:4px solid #d18a26;
+  padding:12px;
+  border-radius:6px;
+  line-height:1.55;
+}
+
+.fs-form label {
+  display:block;
+  font-size:13px;
+  font-weight:650;
+}
+
+.fs-form input[type=file],
+.fs-form textarea,
+.fs-form select,
+.fs-form input[type=number] {
+  box-sizing:border-box;
+  display:block;
+  width:100%;
+  margin:7px 0 14px;
+  border:1px solid #aebfd3;
+  border-radius:6px;
+  padding:9px;
+  color:#17243b;
+  background:#fff;
+}
+
+.fs-form textarea {
+  font:12px/1.5 monospace;
+  resize:vertical;
+}
+
+.fs-options {
+  display:grid;
+  grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+  gap:12px;
+}
+
+.fs-form .fs-check {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-weight:400;
+  margin-bottom:12px;
+}
+
+.fs-actions {
+  display:flex;
+  flex-wrap:wrap;
+  gap:10px;
+}
+
+.fs-actions button,
+.fs-results button {
+  background:#1768bc;
+  color:#fff;
+  border:0;
+  border-radius:6px;
+  padding:9px 12px;
+  cursor:pointer;
+}
+
+.fs-actions button:disabled,
+.fs-results button:disabled {
+  background:#aebfd3;
+  cursor:not-allowed;
+}
+
+.fs-error {color:#ad2929;font-weight:650}
+#fs-status {min-height:20px}
+#fs-summary {font-weight:650;color:#153b65}
+
+.fs-table-wrap {
+  max-height:42vh;
+  overflow:auto;
+  border:1px solid #d9e3ef;
+  border-radius:7px;
+}
+
+.fs-results table {
+  width:max-content;
+  min-width:100%;
+  border-collapse:collapse;
+  font-size:12px;
+}
+
+.fs-results th {
+  position:sticky;
+  top:0;
+  background:#e7f0fb;
+  color:#153b65;
+  text-align:left;
+  padding:10px;
+  white-space:nowrap;
+  border-bottom:2px solid #bbcee3;
+}
+
+.fs-results td {
+  padding:9px;
+  white-space:nowrap;
+  color:#17243b;
+  border-bottom:1px solid #e0e8f1;
+}
+
+.fs-results tr:nth-child(even) td {background:#f3f7fc}
+.fs-results tr:hover td {background:#e5f1ff}
+
+.fs-footnote {
+  margin-top:17px;
+  font-size:12px;
+  color:#53647a;
+  line-height:1.6;
+}
