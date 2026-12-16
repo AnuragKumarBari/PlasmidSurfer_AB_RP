@@ -84,6 +84,7 @@
 
   function renderGraph(graph, title, mode, description) {
     if (state.renderer) state.renderer.kill();
+    state.exportGraph = graph;
     state.renderer = new Sigma(graph, $('graph'), {
       renderEdgeLabels:false, defaultEdgeColor:'#cad5e3', labelSize:12, zIndex:true
     });
@@ -533,9 +534,166 @@
     return result;
   }
 
+
+  // Export only the currently displayed PLING neighborhood.
+  // Overview bubbles are components, not individual plasmids.
+  // No absent or unresolved annotation is converted to zero.
+  function snapshotNeighborhood() {
+    if (
+      state.view !== 'neighborhood' ||
+      state.focused === null ||
+      !state.exportGraph
+    ) {
+      throw new Error(
+        'Select a plasmid neighborhood before exporting.'
+      );
+    }
+
+    const graph = state.exportGraph;
+    const scientificRows = state.attributes?.rows;
+
+    if (!Array.isArray(scientificRows)) {
+      throw new Error('Scientific attributes are not loaded.');
+    }
+
+    const numberOrNull = value => {
+      if (value === null || value === undefined || value === '') {
+        return null;
+      }
+      const number = Number(value);
+      return Number.isFinite(number) ? number : null;
+    };
+
+    const nodes = [];
+    const edges = [];
+
+    graph.forEachNode((accession, graphAttributes) => {
+      if (
+        graphAttributes.kind !== 'plasmid' ||
+        !Number.isInteger(graphAttributes.index)
+      ) {
+        throw new Error(
+          'Graph contains a non-plasmid node. ' +
+          'Neighborhood export cannot continue.'
+        );
+      }
+
+      const index = graphAttributes.index;
+      const row = state.nodes[index];
+      const annotations = scientificRows[index];
+
+      if (
+        !row ||
+        !annotations ||
+        row[0] !== accession ||
+        annotations[0] !== accession
+      ) {
+        throw new Error(
+          'Node and scientific annotation accession mismatch.'
+        );
+      }
+
+      nodes.push({
+        accession: row[0],
+        species: row[1] || null,
+        length_bp: numberOrNull(row[2]),
+        source_pling_relationship_count: numberOrNull(row[3]),
+        connected_component_id: row[4] ?? null,
+        is_focal_plasmid: index === state.focused,
+
+        predicted_mobility: annotations[1] ?? null,
+        replicons: annotations[2] ?? null,
+        relaxase_types: annotations[3] ?? null,
+        mpf_type: annotations[4] ?? null,
+        orit_types: annotations[5] ?? null,
+
+        amrfinder_record_count: numberOrNull(annotations[6]),
+        integron_element_count: numberOrNull(annotations[7]),
+        isescan_feature_count: numberOrNull(annotations[8]),
+        ta_distinct_loci: numberOrNull(annotations[9])
+      });
+    });
+
+    graph.forEachEdge((key, attributes, source, target) => {
+      const distance = numberOrNull(attributes.dist);
+
+      if (
+        distance === null ||
+        !Number.isInteger(distance) ||
+        distance < 0 ||
+        distance > 269
+      ) {
+        throw new Error(
+          'Invalid PLING DCJ distance in displayed graph.'
+        );
+      }
+
+      edges.push({
+        source,
+        target,
+        dcj_distance: distance
+      });
+    });
+
+    const nodeSet = new Set(nodes.map(node => node.accession));
+
+    if (nodeSet.size !== nodes.length) {
+      throw new Error('Duplicate plasmid accessions in export.');
+    }
+
+    for (const edge of edges) {
+      if (
+        !nodeSet.has(edge.source) ||
+        !nodeSet.has(edge.target)
+      ) {
+        throw new Error(
+          'Export edge refers to a plasmid outside the selection.'
+        );
+      }
+    }
+
+    return {
+      schema_version: 1,
+
+      metadata: {
+        application: 'PlasmidSurfer',
+        dataset: 'PLSDB_2024_05_31_v2',
+        export_scope: 'currently_displayed_neighborhood',
+        relationship_source: 'PLING',
+        relationship_metric: 'DCJ distance',
+        network_type: 'undirected',
+        focal_accession: state.nodes[state.focused][0],
+        max_display_distance: options().maxDistance,
+        displayed_neighbor_limit: options().limit,
+
+        original_pling_relationships:
+          state.summary.total_pling_relationships,
+
+        reduced_visualization_relationships:
+          state.summary.visualization_edges,
+
+        exported_nodes: nodes.length,
+        exported_edges: edges.length,
+
+        scientific_notes: [
+          'Exports contain only currently displayed reduced-network edges.',
+          'They do not contain all original PLING relationships.',
+          'Connected components are not official PLING community assignments.',
+          'AMRFinderPlus counts represent annotation records, not unique genes.',
+          'Missing annotation counts remain null, not zero.',
+          'Sequence-similarity search hits are not PLING edges.'
+        ]
+      },
+
+      nodes,
+      edges
+    };
+  }
+
   window.PlasmidSurferFullNetwork = Object.freeze({
     resolveAccession,
-    openAccession
+    openAccession,
+    snapshotNeighborhood
   });
 
   load();

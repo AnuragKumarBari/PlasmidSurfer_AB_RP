@@ -1,0 +1,116 @@
+/* PlasmidSurfer scientific network export dialog */
+
+#ne-open {
+  position:fixed;
+  bottom:76px;
+  right:20px;
+  z-index:900;
+  background:#1768bc;
+  color:#fff;
+  border:0;
+  border-radius:10px;
+  padding:12px 18px;
+  font-weight:700;
+  box-shadow:0 6px 24px #102a4750;
+  cursor:pointer;
+}
+
+#ne-open:hover {background:#0d4f96}
+
+#ne-overlay[hidden] {display:none!important}
+
+#ne-overlay {
+  position:fixed;
+  inset:0;
+  z-index:2100;
+  display:grid;
+  place-items:center;
+  padding:20px;
+  background:#102a47a8;
+}
+
+.ne-dialog {
+  box-sizing:border-box;
+  width:min(660px,96vw);
+  max-height:94vh;
+  overflow:auto;
+  padding:25px;
+  border-radius:14px;
+  background:white;
+  color:#17243b;
+  box-shadow:0 20px 70px #081c36a0;
+}
+
+.ne-header {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+
+.ne-header h2 {
+  margin:0;
+  color:#153b65;
+}
+
+#ne-close {
+  border:0;
+  border-radius:8px;
+  background:#e9f0f8;
+  color:#173b63;
+  font-size:19px;
+  padding:8px 12px;
+  cursor:pointer;
+}
+
+.ne-notice {
+  padding:12px;
+  border-left:4px solid #d18a26;
+  border-radius:6px;
+  background:#fff3dc;
+  line-height:1.55;
+}
+
+.ne-dialog label {
+  display:block;
+  margin-top:18px;
+  font-weight:650;
+}
+
+#ne-format {
+  display:block;
+  box-sizing:border-box;
+  width:100%;
+  margin:8px 0 15px;
+  padding:10px;
+  border:1px solid #aebfd3;
+  border-radius:7px;
+  background:#fff;
+  color:#17243b;
+}
+
+.ne-actions button {
+  background:#1768bc;
+  color:#fff;
+  border:0;
+  border-radius:7px;
+  padding:11px 17px;
+  cursor:pointer;
+  font-weight:650;
+}
+
+.ne-actions button:hover {background:#0d4f96}
+
+#ne-status {
+  min-height:20px;
+  font-weight:600;
+}
+
+.ne-error {color:#b32626}
+
+.ne-note {
+  margin-top:17px;
+  color:#53647a;
+  font-size:12px;
+  line-height:1.65;
+}
