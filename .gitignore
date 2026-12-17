@@ -21,3 +21,6 @@ __pycache__/
 # Intentionally not ignored: wesbite/full_plsdb_catalog.json
 # Locally generated annotation shards; publish separately after review.
 /wesbite/annotations/v1/
+
+# Generated complete-network scientific downloads
+/wesbite/full_network/v1/downloads/

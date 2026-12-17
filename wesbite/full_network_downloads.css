@@ -1,0 +1,117 @@
+/* Full-network scientific download panel */
+
+#ne-full-downloads {
+  margin-top:24px;
+  padding-top:20px;
+  border-top:2px solid #d5e0ec;
+  color:#17243b;
+}
+
+#ne-full-downloads h3 {
+  margin:0 0 12px;
+  color:#153b65;
+  font-size:17px;
+}
+
+#ne-full-downloads > p {
+  font-size:13px;
+  line-height:1.6;
+}
+
+.ne-full-summary {
+  padding:12px;
+  background:#e9f2fc;
+  color:#153b65;
+  font-size:12px;
+  font-weight:700;
+  border-radius:7px;
+  margin:14px 0;
+}
+
+.ne-download-list {
+  border:1px solid #d5e0ec;
+  border-radius:9px;
+  overflow:hidden;
+}
+
+.ne-download-row {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:12px;
+  padding:13px;
+  background:#fff;
+  border-bottom:1px solid #e1e9f2;
+}
+
+.ne-download-row:last-child {
+  border-bottom:none;
+}
+
+.ne-download-row:nth-child(even) {
+  background:#f6f9fd;
+}
+
+.ne-download-information {
+  display:flex;
+  flex-direction:column;
+  gap:5px;
+  min-width:0;
+  flex:1;
+}
+
+.ne-download-information strong {
+  color:#173b63;
+  font-size:13px;
+}
+
+.ne-download-information small {
+  color:#526579;
+  font-size:12px;
+  line-height:1.4;
+}
+
+.ne-download-link {
+  display:inline-block;
+  background:#1768bc;
+  color:white!important;
+  text-decoration:none;
+  padding:9px 13px;
+  border-radius:7px;
+  font-size:12px;
+  font-weight:700;
+  white-space:nowrap;
+}
+
+.ne-download-link:hover {
+  background:#0d4f96;
+}
+
+.ne-download-link:focus-visible {
+  outline:3px solid #60a5fa;
+  outline-offset:3px;
+}
+
+.ne-download-checksums a {
+  color:#1768bc;
+  font-weight:700;
+}
+
+.ne-full-caution {
+  background:#fff3dc;
+  border-left:4px solid #d18a26;
+  border-radius:6px;
+  padding:12px;
+}
+
+.ne-download-instruction {
+  color:#53647a;
+  font-size:12px!important;
+}
+
+@media (max-width:600px) {
+  .ne-download-row {
+    align-items:flex-start;
+  }
+}
